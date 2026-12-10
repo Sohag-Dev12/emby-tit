@@ -1,6 +1,6 @@
 # emby-tit
 
-**Emby Missing TMDb & IMDb Finder (v1.4.0)**
+**Emby Missing TMDb & IMDb Finder (v1.5.0)**
 
 - **Download Latest Release (ZIP):** https://github.com/Sohag-Dev12/emby-tit/releases/latest/download/emby-tit.zip
 - **Releases Page:** https://github.com/Sohag-Dev12/emby-tit/releases
@@ -19,6 +19,8 @@ A lightweight local web tool and Python helper for **Emby Media Server** to find
 - `.github/workflows/release.yml` — GitHub Actions workflow that automatically packages `emby-tit.zip` and publishes a GitHub Release on every push to `main` or `v*` tag.
 - `.github/workflows/pages.yml` — GitHub Actions workflow that deploys the static web app (`index.html`, `styles.css`, `script.js`, `old/`) to GitHub Pages on push to `main`.
 - `favicon.svg`, `robots.txt`, `sitemap.xml` — Vector favicon and SEO indexing configuration.
+- `pc-local/` — PC Local launcher (`pc-local/start.bat`) and background helper (`pc-local/helper-only.bat`) for full Bing/IMDb/proxy upload support.
+- `global/` — Global Web entry (`global/index.html`) for running directly from GitHub Pages (`https://sohag-dev12.github.io/emby-tit/global/`).
 - `old/` — Archived earlier versions with an index page:
   - `old/index.html` — Archive index linking all old versions.
   - `old/indexv1.html` — v1.0.0 (TMDb & IMDb Updated Media Viewer).

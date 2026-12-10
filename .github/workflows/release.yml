@@ -55,7 +55,7 @@ jobs:
 
           mkdir -p dist/emby-tit
           cp index.html script.js styles.css server.py start.bat upload.bat favicon.svg robots.txt sitemap.xml README.md CHANGELOG.md dist/emby-tit/
-          cp -r old dist/emby-tit/
+          cp -r old pc-local global dist/emby-tit/
 
           cd dist
           zip -r ../emby-tit.zip emby-tit

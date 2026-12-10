@@ -1,4 +1,4 @@
-/* Emby Missing TMDb & IMDb Finder - Stylesheet (v1.4.0) */
+/* Emby Missing TMDb & IMDb Finder - Stylesheet (v1.5.0) */
 
 * {
   box-sizing: border-box;
@@ -86,19 +86,29 @@ h1 {
   font-weight: 600;
 }
 
-.backend-banner {
+.mode-info-banner {
   display: none;
-  background: #7f1d1d;
-  border: 1px solid #ef4444;
-  color: #fecaca;
+  background: #172554;
+  border: 1px solid #38bdf8;
+  color: #bae6fd;
   border-radius: 10px;
   padding: 10px 14px;
   margin-bottom: 14px;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
 }
 
-.backend-banner.show {
+.mode-info-banner.show {
   display: block;
+}
+
+.cors-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #334155;
 }
 
 .card {
@@ -608,6 +618,7 @@ button:disabled {
   .form-grid,
   .toolbar,
   .batch-options-bar,
+  .cors-row,
   .modal-grid {
     grid-template-columns: 1fr;
   }

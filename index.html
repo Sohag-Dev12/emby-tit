@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.4.0)</title>
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.5.0)</title>
   <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, or poster metadata. Auto-identify across Emby, IMDb, TVMaze, Wikipedia, and Wikidata, run parallel batch updates, and upload posters directly from web image search." />
   <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
   <meta name="author" content="Sohag-Dev12" />
@@ -45,7 +45,7 @@
   }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=1.4.0" />
+  <link rel="stylesheet" href="styles.css?v=1.5.0" />
 </head>
 <body>
   <div class="container">
@@ -55,15 +55,15 @@
         <p class="subtitle">Finds missing Movies &amp; TV Shows across all libraries, auto-updates metadata, and uploads posters from the web</p>
       </div>
       <div class="header-actions">
-        <span class="version-badge" id="appVersionBadge">v1.4.0</span>
+        <span class="version-badge" id="modeBadge">Checking Mode...</span>
+        <span class="version-badge" id="appVersionBadge">v1.5.0</span>
+        <a class="btn-sm btn-refresh" href="global/index.html" style="text-decoration:none; color:#fff;">🌐 Global</a>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
       </div>
     </header>
 
-    <div id="backendBanner" class="backend-banner">
-      ⚠️ <strong>Helper backend (server.py) চালু নেই!</strong> পোর্ট 8765-এ পুরোনো সার্ভার চলছে অথবা সরাসরি ফাইল খোলা হয়েছে। সব ফিচার (IMDb/TMDb/Wikipedia লুকআপ এবং Web Image Search/Upload) চালু করতে পুরোনো CMD উইন্ডো বন্ধ করে আবার <code>start.bat</code> রান করুন।
-    </div>
+    <div id="backendBanner" class="mode-info-banner"></div>
 
     <div class="card">
       <div class="form-grid">
@@ -181,6 +181,14 @@
         </div>
       </div>
 
+      <div class="cors-row">
+        <label class="checkbox-label">
+          <input type="checkbox" id="useCorsProxy" onchange="savePreferences()" />
+          Use CORS Proxy (for HTTPS GitHub Pages → HTTP Emby)
+        </label>
+        <input id="corsProxyUrl" type="text" placeholder="https://corsproxy.io/?" onchange="savePreferences()" />
+      </div>
+
       <div class="status-bar">
         <div class="status" id="status">Enter your Emby Server URL and API Key, then click "Quick Scan".</div>
         <div class="batch-btn-group">
@@ -274,7 +282,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.4.0)</h2>
+        <h2>Project Index &amp; Version History (v1.5.0)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -284,10 +292,12 @@
           <tr><th>File</th><th>Purpose</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>index.html</code></td><td>Main web interface &amp; modals (v1.4.0)</td></tr>
-          <tr><td><code>styles.css</code></td><td>Dark theme layout, cards &amp; modal styles (v1.4.0)</td></tr>
-          <tr><td><code>script.js</code></td><td>Emby API, parallel batch engine, Refresh options &amp; Identify logic (v1.4.0)</td></tr>
-          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) with parallel lookup &amp; image upload (v1.4.0)</td></tr>
+          <tr><td><code>index.html</code></td><td>Main web interface &amp; modals (v1.5.0)</td></tr>
+          <tr><td><code>styles.css</code></td><td>Dark theme layout, cards &amp; modal styles (v1.5.0)</td></tr>
+          <tr><td><code>script.js</code></td><td>Emby API, Global/PC Local hybrid lookup, parallel batch engine (v1.5.0)</td></tr>
+          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) with CORS, parallel lookup &amp; image upload (v1.5.0)</td></tr>
+          <tr><td><a href="pc-local/README.md" style="color:#38bdf8;"><code>pc-local/</code></a></td><td>PC Local launchers (<code>start.bat</code>, <code>helper-only.bat</code>) for Windows</td></tr>
+          <tr><td><a href="global/index.html" style="color:#38bdf8;"><code>global/index.html</code></a></td><td>Global Web Edition entry (GitHub Pages pure-browser mode)</td></tr>
           <tr><td><code>start.bat</code></td><td>Windows launcher (clears port 8765, starts <code>server.py</code>, opens browser)</td></tr>
           <tr><td><code>upload.bat</code></td><td>GitHub uploader &amp; release tag helper for <code>Sohag-Dev12/emby-tit</code></td></tr>
           <tr><td><code>.github/workflows/release.yml</code></td><td>Auto-packages <code>emby-tit.zip</code> &amp; publishes GitHub Releases on updates</td></tr>
@@ -307,6 +317,7 @@
           <tr><th>Version</th><th>Highlights</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.5.0</strong></td><td>Added Hybrid Global + PC Local architecture (<code>global/</code> &amp; <code>pc-local/</code> folders), browser-direct Wikipedia/Wikidata/TVMaze fallback for GitHub Pages, CORS Proxy option, and CORS/Private-Network headers on <code>server.py</code>.</td></tr>
           <tr><td><strong>v1.4.0</strong></td><td>Added parallel Fast Batch Engine (1x/4x/8x), live progress bar + Stop button, Quick Scan, Scan Emby Library, Refresh Mode options (Full / Missing Only / Images Only / Metadata Only), and parallel backend lookup.</td></tr>
           <tr><td><strong>v1.3.2</strong></td><td>Fixed scene/group tags (<code>AMZN</code>, <code>DUAL</code>, <code>DDP2.0</code>, <code>x264-1918</code>), added folder region hint (e.g. <code>Korean</code>), and Wikidata/IMDb scoring for generic titles like <em>Numbers</em>.</td></tr>
           <tr><td><strong>v1.3.1</strong></td><td>Added app/backend version tags, item index numbers (<code>#1</code>, <code>#2</code>, ...), and in-app Version &amp; Index modal.</td></tr>
@@ -319,6 +330,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.4.0"></script>
+  <script src="script.js?v=1.5.0"></script>
 </body>
 </html>

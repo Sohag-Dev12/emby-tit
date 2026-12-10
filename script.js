@@ -1,5 +1,6 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.4.0) */
-const APP_VERSION = '1.4.0';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.0) */
+const APP_VERSION = '1.5.0';
+const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
 let currentServerUrl = '';
@@ -11,8 +12,12 @@ let lastFilteredItems = [];
 let currentImageModalItem = null;
 let backendAvailable = false;
 let backendVersion = '';
+let apiBaseUrl = '';
 let batchRunning = false;
 let batchAbortRequested = false;
+
+const urlModeParam = new URLSearchParams(window.location.search).get('mode') || '';
+const forceGlobalMode = urlModeParam.toLowerCase() === 'global';
 
 document.getElementById('serverUrl').value = localStorage.getItem('emby_server_url') || 'http://localhost:8096';
 document.getElementById('apiKey').value = localStorage.getItem('emby_api_key') || '';
@@ -32,11 +37,15 @@ if (localStorage.getItem('emby_concurrency')) {
   document.getElementById('concurrencySelect').value = localStorage.getItem('emby_concurrency');
 }
 document.getElementById('autoHideUpdated').checked = localStorage.getItem('emby_auto_hide') === 'true';
+document.getElementById('useCorsProxy').checked = localStorage.getItem('emby_use_cors_proxy') === 'true';
+document.getElementById('corsProxyUrl').value = localStorage.getItem('emby_cors_proxy_url') || 'https://corsproxy.io/?';
 
 function savePreferences() {
   localStorage.setItem('emby_refresh_mode', document.getElementById('refreshMode').value);
   localStorage.setItem('emby_concurrency', document.getElementById('concurrencySelect').value);
   localStorage.setItem('emby_auto_hide', String(document.getElementById('autoHideUpdated').checked));
+  localStorage.setItem('emby_use_cors_proxy', String(document.getElementById('useCorsProxy').checked));
+  localStorage.setItem('emby_cors_proxy_url', document.getElementById('corsProxyUrl').value.trim());
 }
 
 function toggleApiKeyVisibility() {
@@ -63,22 +72,55 @@ function toggleApiKeyVisibility() {
   }
 });
 
+async function probeHelperBase(baseUrl) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1800);
+  try {
+    const res = await fetch(`${baseUrl}/api/health`, { cache: 'no-store', signal: controller.signal });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && data.ok ? data : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function checkBackendHealth() {
   const banner = document.getElementById('backendBanner');
-  try {
-    const res = await fetch('/api/health', { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    backendAvailable = Boolean(data && data.ok);
-    backendVersion = (data && data.version) ? String(data.version) : '';
-  } catch {
-    backendAvailable = false;
-    backendVersion = '';
+  const modeBadge = document.getElementById('modeBadge');
+  backendAvailable = false;
+  backendVersion = '';
+  apiBaseUrl = '';
+
+  if (!forceGlobalMode && window.location.protocol !== 'file:') {
+    const isLocalOrigin = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+    if (isLocalOrigin) {
+      const localData = await probeHelperBase('');
+      if (localData) {
+        backendAvailable = true;
+        backendVersion = String(localData.version || '');
+        apiBaseUrl = '';
+      }
+    } else {
+      const remoteLocalData = await probeHelperBase(DEFAULT_LOCAL_HELPER);
+      if (remoteLocalData) {
+        backendAvailable = true;
+        backendVersion = String(remoteLocalData.version || '');
+        apiBaseUrl = DEFAULT_LOCAL_HELPER;
+      }
+    }
   }
-  if (!backendAvailable) {
-    banner.classList.add('show');
-  } else {
+
+  if (backendAvailable) {
+    modeBadge.textContent = `💻 PC Local${backendVersion ? ` v${backendVersion}` : ''}`;
     banner.classList.remove('show');
+    banner.innerHTML = '';
+  } else {
+    modeBadge.textContent = '🌐 Global Web Mode';
+    banner.classList.add('show');
+    banner.innerHTML = '🌐 <strong>Global Web Mode Active:</strong> Works directly from GitHub Pages using Emby API + Wikipedia/Wikidata/TVMaze (no Python needed). For Bing Web Image Search &amp; remote URL image proxy, run <code>pc-local/helper-only.bat</code> or <code>start.bat</code> on your PC.';
   }
   return backendAvailable;
 }
@@ -89,10 +131,10 @@ async function openVersionModal() {
   const ok = await checkBackendHealth();
   if (ok) {
     infoEl.className = 'status';
-    infoEl.textContent = `Frontend: v${APP_VERSION} • Backend (server.py): ${backendVersion ? `v${backendVersion}` : 'connected'} (Running on port 8765)`;
+    infoEl.textContent = `Frontend: v${APP_VERSION} • Mode: PC Local Helper (${apiBaseUrl || 'same-origin'}, v${backendVersion || APP_VERSION})`;
   } else {
-    infoEl.className = 'status error';
-    infoEl.textContent = `Frontend: v${APP_VERSION} • Backend (server.py): Not detected (Run start.bat to enable lookup & image upload)`;
+    infoEl.className = 'status';
+    infoEl.textContent = `Frontend: v${APP_VERSION} • Mode: Global Web (Browser-direct Emby, Wikipedia, Wikidata & TVMaze)`;
   }
 }
 
@@ -224,10 +266,19 @@ function cleanTitleForSearch(rawTitle) {
   return parseTitleAndYear(rawTitle).name;
 }
 
+function buildEmbyTargetUrl(rawUrl) {
+  const useProxy = document.getElementById('useCorsProxy') && document.getElementById('useCorsProxy').checked;
+  const proxyBase = (document.getElementById('corsProxyUrl') && document.getElementById('corsProxyUrl').value.trim()) || '';
+  if (useProxy && proxyBase) {
+    return `${proxyBase}${encodeURIComponent(rawUrl)}`;
+  }
+  return rawUrl;
+}
+
 async function embyFetchJson(serverUrl, apiKey, pathAndQuery) {
   const separator = pathAndQuery.includes('?') ? '&' : '?';
-  const url = `${serverUrl}${pathAndQuery}${separator}api_key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url);
+  const rawUrl = `${serverUrl}${pathAndQuery}${separator}api_key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(buildEmbyTargetUrl(rawUrl));
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} (${res.statusText || 'Request failed'})`);
   }
@@ -236,13 +287,13 @@ async function embyFetchJson(serverUrl, apiKey, pathAndQuery) {
 
 async function embyPost(serverUrl, apiKey, pathAndQuery, bodyObj = null) {
   const separator = pathAndQuery.includes('?') ? '&' : '?';
-  const url = `${serverUrl}${pathAndQuery}${separator}api_key=${encodeURIComponent(apiKey)}`;
+  const rawUrl = `${serverUrl}${pathAndQuery}${separator}api_key=${encodeURIComponent(apiKey)}`;
   const options = { method: 'POST' };
   if (bodyObj !== null) {
     options.headers = { 'Content-Type': 'application/json' };
     options.body = JSON.stringify(bodyObj);
   }
-  const res = await fetch(url, options);
+  const res = await fetch(buildEmbyTargetUrl(rawUrl), options);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} (${res.statusText || 'Request failed'})`);
   }
@@ -256,10 +307,11 @@ async function embyPost(serverUrl, apiKey, pathAndQuery, bodyObj = null) {
 }
 
 async function localApiJson(path, options = {}) {
-  const res = await fetch(path, options);
+  const target = `${apiBaseUrl}${path}`;
+  const res = await fetch(target, options);
   const contentType = res.headers.get('Content-Type') || '';
   if (!contentType.includes('application/json')) {
-    throw new Error('Local helper server.py is not running on port 8765. Close old window and run start.bat.');
+    throw new Error('Local helper server.py is not reachable.');
   }
   const data = await res.json();
   if (!res.ok) {
@@ -268,9 +320,238 @@ async function localApiJson(path, options = {}) {
   return data;
 }
 
+async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint = '') {
+  const wikiQueries = [];
+  if (hint) wikiQueries.push(`${name} ${hint}`.trim());
+  if (year) wikiQueries.push(`${name} ${year}`.trim());
+  if (!wikiQueries.includes(name)) wikiQueries.push(name);
+
+  const fetchWiki = async () => {
+    const matchL = name.toLowerCase().trim();
+    const hintL = (hint || '').toLowerCase().trim();
+    const preScore = (p) => {
+      const tL = (p.title || '').toLowerCase();
+      const eL = (p.extract || '').toLowerCase();
+      let s = 0;
+      if (tL === matchL || tL.startsWith(`${matchL} (`) || tL.startsWith(`${matchL}:`)) s += 10;
+      else if (tL.includes(matchL)) s += 4;
+      if (hintL && (tL.includes(hintL) || eL.includes(hintL))) s += 6;
+      if (mediaType === 'Series' && /television series|tv series|web series/.test(tL + ' ' + eL)) s += 4;
+      if (mediaType === 'Movie' && /film/.test(tL + ' ' + eL)) s += 4;
+      return s;
+    };
+
+    for (const wq of wikiQueries.slice(0, 2)) {
+      try {
+        const wUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(wq)}&gsrlimit=5&prop=pageimages|extracts|pageprops&exintro=1&explaintext=1&exlimit=max&pithumbsize=900&format=json&origin=*`;
+        const wRes = await fetch(wUrl);
+        if (!wRes.ok) continue;
+        const wData = await wRes.json();
+        const pages = Object.values((wData.query && wData.query.pages) || {});
+        if (!pages.length) continue;
+        pages.sort((a, b) => preScore(b) - preScore(a));
+        const top = pages[0];
+        if (preScore(top) < 4) continue;
+        const qid = (top.pageprops && top.pageprops.wikibase_item) || '';
+        let imdbId = '';
+        let tmdbId = '';
+        if (qid) {
+          try {
+            const wdRes = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qid)}&props=claims&format=json&origin=*`);
+            const wdData = await wdRes.json();
+            const claims = ((wdData.entities && wdData.entities[qid]) || {}).claims || {};
+            if (claims.P345 && claims.P345[0]) imdbId = claims.P345[0].mainsnak.datavalue.value;
+            const tmdbProp = mediaType === 'Movie' ? 'P4947' : 'P4983';
+            const altProp = mediaType === 'Movie' ? 'P4983' : 'P4947';
+            if (claims[tmdbProp] && claims[tmdbProp][0]) tmdbId = String(claims[tmdbProp][0].mainsnak.datavalue.value);
+            else if (claims[altProp] && claims[altProp][0]) tmdbId = String(claims[altProp][0].mainsnak.datavalue.value);
+          } catch {}
+        }
+        const ym = (top.extract || '').slice(0, 250).match(/\b((?:19|20)\d{2})\b/);
+        return {
+          title: top.title || name,
+          overview: (top.extract || '').trim(),
+          year: ym ? Number(ym[1]) : null,
+          imdb_id: imdbId,
+          tmdb_id: tmdbId,
+          poster_url: (top.thumbnail && top.thumbnail.source) || ''
+        };
+      } catch {}
+    }
+    return null;
+  };
+
+  const fetchTvMaze = async () => {
+    if (mediaType === 'Movie') return null;
+    try {
+      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(name)}`);
+      if (!res.ok) return null;
+      const list = await res.json();
+      const targetL = name.toLowerCase().trim();
+      for (const entry of (list || []).slice(0, 5)) {
+        const show = entry.show || {};
+        const sName = (show.name || '').toLowerCase();
+        if (sName === targetL || sName.startsWith(`${targetL}:`) || sName.startsWith(`${targetL} (`)) {
+          const ext = show.externals || {};
+          const prem = show.premiered || '';
+          return {
+            title: show.name || '',
+            imdb_id: ext.imdb || '',
+            overview: String(show.summary || '').replace(/<[^>]+>/g, '').trim(),
+            year: /^\d{4}/.test(prem) ? Number(prem.slice(0, 4)) : null,
+            genres: show.genres || [],
+            poster_url: (show.image && (show.image.original || show.image.medium)) || ''
+          };
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  const [wiki, tv] = await Promise.all([fetchWiki(), fetchTvMaze()]);
+  if (!wiki && !tv) return null;
+  const posters = [];
+  if (tv && tv.poster_url) posters.push({ url: tv.poster_url, source: 'TVMaze' });
+  if (wiki && wiki.poster_url) posters.push({ url: wiki.poster_url, source: 'Wikipedia' });
+  return {
+    imdb_id: (wiki && wiki.imdb_id) || (tv && tv.imdb_id) || '',
+    tmdb_id: (wiki && wiki.tmdb_id) || '',
+    title: (tv && tv.title) || (wiki && wiki.title) || name,
+    year: (wiki && wiki.year) || (tv && tv.year) || null,
+    overview: (wiki && wiki.overview) || (tv && tv.overview) || '',
+    genres: (tv && tv.genres) || [],
+    posters
+  };
+}
+
+async function lookupMetadataHybrid(name, year, mediaType, hint) {
+  if (backendAvailable) {
+    try {
+      return await localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(name)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(mediaType)}&hint=${encodeURIComponent(hint)}`);
+    } catch {}
+  }
+  return globalLookupMetadata(name, year, mediaType, hint);
+}
+
+async function updateItemInfoHybrid(itemId, { overview = '', year = null, genres = [], providerIds = {} }) {
+  if (backendAvailable) {
+    try {
+      return await localApiJson('/api/update-item-info', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serverUrl: currentServerUrl,
+          apiKey: currentApiKey,
+          itemId,
+          overview,
+          year,
+          genres,
+          providerIds
+        })
+      });
+    } catch {}
+  }
+  // Global direct BaseItemDto update via Emby API
+  const users = await embyFetchJson(currentServerUrl, currentApiKey, '/emby/Users');
+  const admin = (Array.isArray(users) && (users.find(u => u.Policy && u.Policy.IsAdministrator) || users[0])) || null;
+  if (!admin || !admin.Id) return null;
+  const dto = await embyFetchJson(currentServerUrl, currentApiKey, `/emby/Users/${encodeURIComponent(admin.Id)}/Items/${encodeURIComponent(itemId)}`);
+  let changed = false;
+  if (overview && !(dto.Overview || '').trim()) { dto.Overview = overview; changed = true; }
+  if (year && !dto.ProductionYear) { dto.ProductionYear = Number(year); changed = true; }
+  const pids = dto.ProviderIds || {};
+  for (const [k, v] of Object.entries(providerIds || {})) {
+    if (v && !pids[k]) { pids[k] = String(v); changed = true; }
+  }
+  dto.ProviderIds = pids;
+  if (genres && genres.length && (!dto.Genres || !dto.Genres.length)) { dto.Genres = genres; changed = true; }
+  if (changed) {
+    await embyPost(currentServerUrl, currentApiKey, `/emby/Items/${encodeURIComponent(itemId)}`, dto);
+  }
+  return { ok: true, changed };
+}
+
+async function uploadImageUrlHybrid(itemId, imageType, imageUrl) {
+  if (backendAvailable) {
+    return localApiJson('/api/upload-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        serverUrl: currentServerUrl,
+        apiKey: currentApiKey,
+        itemId,
+        imageType,
+        imageUrl
+      })
+    });
+  }
+  // Global direct fallback using Emby RemoteImages/Download
+  const q = new URLSearchParams({ type: imageType, imageUrl });
+  await embyPost(currentServerUrl, currentApiKey, `/emby/Items/${encodeURIComponent(itemId)}/RemoteImages/Download?${q.toString()}`);
+  return { ok: true };
+}
+
+async function uploadLocalFileHybrid(itemId, imageType, dataUrl, mimeType) {
+  if (backendAvailable) {
+    return localApiJson('/api/upload-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        serverUrl: currentServerUrl,
+        apiKey: currentApiKey,
+        itemId,
+        imageType,
+        base64Data: dataUrl,
+        mimeType
+      })
+    });
+  }
+  // Global direct Base64 upload to Emby /Images/{Type}
+  const parts = String(dataUrl || '').split(',');
+  const b64 = parts.length > 1 ? parts[1] : parts[0];
+  let mime = mimeType || 'image/jpeg';
+  if (!mimeType && parts[0] && parts[0].startsWith('data:') && parts[0].includes(';')) {
+    mime = parts[0].slice(5).split(';')[0];
+  }
+  const rawUrl = `${currentServerUrl}/emby/Items/${encodeURIComponent(itemId)}/Images/${encodeURIComponent(imageType)}?api_key=${encodeURIComponent(currentApiKey)}`;
+  const res = await fetch(buildEmbyTargetUrl(rawUrl), {
+    method: 'POST',
+    headers: { 'Content-Type': mime },
+    body: b64
+  });
+  if (!res.ok) throw new Error(`Emby HTTP ${res.status}`);
+  return { ok: true };
+}
+
+async function searchImagesHybrid(query) {
+  if (backendAvailable) {
+    return localApiJson(`/api/search-images?q=${encodeURIComponent(query)}`);
+  }
+  const cleanQ = query.replace(/\b(?:movie|web series|poster)\b/gi, '').trim() || query;
+  const images = [];
+  const seen = new Set();
+  const add = (url, source) => {
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      images.push({ url, source });
+    }
+  };
+  await Promise.all([
+    fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(cleanQ)}`)
+      .then(r => r.json())
+      .then(list => (list || []).slice(0, 6).forEach(x => add(x.show && x.show.image && (x.show.image.original || x.show.image.medium), 'TVMaze')))
+      .catch(() => {}),
+    fetch(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=6&prop=pageimages&pithumbsize=900&format=json&origin=*`)
+      .then(r => r.json())
+      .then(d => Object.values((d.query && d.query.pages) || {}).forEach(p => add(p.thumbnail && p.thumbnail.source, 'Wikipedia')))
+      .catch(() => {})
+  ]);
+  return { images };
+}
+
 async function loadServerId(serverUrl) {
   try {
-    const res = await fetch(`${serverUrl}/emby/System/Info/Public`);
+    const res = await fetch(buildEmbyTargetUrl(`${serverUrl}/emby/System/Info/Public`));
     if (!res.ok) return '';
     const info = await res.json();
     return info.Id || '';
@@ -525,7 +806,7 @@ function renderFiltered(elapsedSec = '') {
     const updatedAt = item.DateLastSaved
       ? new Date(item.DateLastSaved).toLocaleString()
       : 'N/A';
-    const posterUrl = `${currentServerUrl}/emby/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxWidth=160&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`;
+    const posterUrl = buildEmbyTargetUrl(`${currentServerUrl}/emby/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxWidth=160&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`);
     const embyItemUrl = `${currentServerUrl}/web/index.html#!/item?id=${encodeURIComponent(item.Id)}${currentServerId ? `&serverId=${encodeURIComponent(currentServerId)}` : ''}`;
     const ratingHtml = item.CommunityRating
       ? `<span class="badge rating">★ ${Number(item.CommunityRating).toFixed(1)}</span>`
@@ -693,7 +974,7 @@ async function reloadSingleItemCard(itemId, waitMs = 1500) {
     }
     if (posterEl) {
       posterEl.style.visibility = 'visible';
-      posterEl.src = `${currentServerUrl}/emby/Items/${encodeURIComponent(itemId)}/Images/Primary?maxWidth=160&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`;
+      posterEl.src = buildEmbyTargetUrl(`${currentServerUrl}/emby/Items/${encodeURIComponent(itemId)}/Images/Primary?maxWidth=160&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`);
     }
     if (badgesEl) {
       const embyItemUrl = `${currentServerUrl}/web/index.html#!/item?id=${encodeURIComponent(updated.Id)}${currentServerId ? `&serverId=${encodeURIComponent(currentServerId)}` : ''}`;
@@ -724,14 +1005,9 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
 
   setItemStatus(itemId, `Checking Emby DB & web databases for "${cleanName}"${searchYear ? ` (${searchYear})` : ''}${searchHint ? ` [${searchHint}]` : ''}...`);
   try {
-    let backendError = '';
     const [embyResults, webMeta] = await Promise.all([
       searchRemoteProviders(item, cleanName, searchYear).catch(() => []),
-      localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(cleanName)}&year=${encodeURIComponent(searchYear)}&type=${encodeURIComponent(item.Type)}&hint=${encodeURIComponent(searchHint)}`)
-        .catch(err => {
-          backendError = err.message;
-          return null;
-        })
+      lookupMetadataHybrid(cleanName, searchYear, item.Type, searchHint).catch(() => null)
     ]);
 
     let appliedDb = false;
@@ -764,18 +1040,11 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       const extraPids = {};
       if (webMeta.imdb_id) extraPids.Imdb = webMeta.imdb_id;
       if (webMeta.tmdb_id) extraPids.Tmdb = webMeta.tmdb_id;
-      await localApiJson('/api/update-item-info', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serverUrl: currentServerUrl,
-          apiKey: currentApiKey,
-          itemId: item.Id,
-          overview: webMeta.overview || '',
-          year: webMeta.year || (searchYear ? Number(searchYear) : null),
-          genres: webMeta.genres || [],
-          providerIds: extraPids
-        })
+      await updateItemInfoHybrid(item.Id, {
+        overview: webMeta.overview || '',
+        year: webMeta.year || (searchYear ? Number(searchYear) : null),
+        genres: webMeta.genres || [],
+        providerIds: extraPids
       }).catch(() => {});
     }
 
@@ -783,30 +1052,20 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
     const hasPrimary = Boolean(updated && updated.ImageTags && updated.ImageTags.Primary);
     let uploadedWebImg = false;
 
-    if (!hasPrimary && !backendError) {
+    if (!hasPrimary) {
       setItemStatus(itemId, `Searching web images for "${cleanName}" poster...`);
       let webImages = [];
       if (webMeta && webMeta.posters && webMeta.posters.length > 0) {
         webImages = webMeta.posters;
       } else {
         const imgQuery = `${cleanName} ${searchYear || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
-        const imgData = await localApiJson(`/api/search-images?q=${encodeURIComponent(imgQuery)}`).catch(() => ({ images: [] }));
+        const imgData = await searchImagesHybrid(imgQuery).catch(() => ({ images: [] }));
         webImages = imgData.images || [];
       }
 
       for (const img of webImages.slice(0, 4)) {
         try {
-          await localApiJson('/api/upload-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              serverUrl: currentServerUrl,
-              apiKey: currentApiKey,
-              itemId: item.Id,
-              imageType: 'Primary',
-              imageUrl: img.url
-            })
-          });
+          await uploadImageUrlHybrid(item.Id, 'Primary', img.url);
           uploadedWebImg = true;
           break;
         } catch {
@@ -835,11 +1094,6 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
         }
       }
       return true;
-    }
-
-    if (backendError) {
-      setItemStatus(itemId, backendError, 'err');
-      return false;
     }
 
     setItemStatus(itemId, 'No metadata or poster found automatically. Try "Find / Identify" or "Web Img".', 'err');
@@ -997,7 +1251,7 @@ async function runModalSearch() {
     const hint = extractRegionHint(currentModalItem.Name, currentModalItem.Path);
     const [embyResults, webMeta] = await Promise.all([
       searchRemoteProviders(currentModalItem, queryName, year, tmdbId, imdbId).catch(() => []),
-      localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(queryName)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(currentModalItem.Type)}&hint=${encodeURIComponent(hint)}`).catch(() => null)
+      lookupMetadataHybrid(queryName, year, currentModalItem.Type, hint).catch(() => null)
     ]);
 
     const combined = [...embyResults];
@@ -1076,31 +1330,14 @@ async function selectRemoteMatch(index) {
     await applyMatchAndRefresh(item, cleanMatch);
 
     if (extraMeta) {
-      await localApiJson('/api/update-item-info', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serverUrl: currentServerUrl,
-          apiKey: currentApiKey,
-          itemId: item.Id,
-          overview: extraMeta.overview || '',
-          year: extraMeta.year || null,
-          genres: extraMeta.genres || [],
-          providerIds: cleanMatch.ProviderIds || {}
-        })
+      await updateItemInfoHybrid(item.Id, {
+        overview: extraMeta.overview || '',
+        year: extraMeta.year || null,
+        genres: extraMeta.genres || [],
+        providerIds: cleanMatch.ProviderIds || {}
       }).catch(() => {});
       if (cleanMatch.ImageUrl) {
-        await localApiJson('/api/upload-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            serverUrl: currentServerUrl,
-            apiKey: currentApiKey,
-            itemId: item.Id,
-            imageType: 'Primary',
-            imageUrl: cleanMatch.ImageUrl
-          })
-        }).catch(() => {});
+        await uploadImageUrlHybrid(item.Id, 'Primary', cleanMatch.ImageUrl).catch(() => {});
       }
     }
 
@@ -1180,10 +1417,12 @@ async function runWebImageSearch() {
   gridEl.innerHTML = '';
 
   try {
-    const data = await localApiJson(`/api/search-images?q=${encodeURIComponent(q)}`);
+    const data = await searchImagesHybrid(q);
     const images = data.images || [];
     if (!images.length) {
-      statusEl.textContent = 'No images found for this query. Try another search term, paste an Image URL, or upload a local file.';
+      statusEl.textContent = backendAvailable
+        ? 'No images found for this query. Try another search term, paste an Image URL, or upload a local file.'
+        : 'No images found in TVMaze/Wikipedia (Global Mode). Paste a direct Image URL, upload a local file, or run pc-local/helper-only.bat for Bing Web Image Search.';
       return;
     }
     statusEl.textContent = `Found ${images.length} web image(s). Click "Set Poster" or "Set Backdrop" to upload directly to Emby:`;
@@ -1218,17 +1457,7 @@ async function uploadImageUrlToEmby(imageUrl, imageType = 'Primary') {
   statusEl.className = 'status';
   statusEl.textContent = `Downloading & uploading ${imageType} image to Emby...`;
   try {
-    await localApiJson('/api/upload-image', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        serverUrl: currentServerUrl,
-        apiKey: currentApiKey,
-        itemId: currentImageModalItem.Id,
-        imageType,
-        imageUrl: url
-      })
-    });
+    await uploadImageUrlHybrid(currentImageModalItem.Id, imageType, url);
     const itemId = currentImageModalItem.Id;
     await reloadSingleItemCard(itemId);
     setItemStatus(itemId, `${imageType} image uploaded to Emby!`, 'ok');
@@ -1249,18 +1478,7 @@ function uploadLocalFileToEmby(inputEl) {
     statusEl.className = 'status';
     statusEl.textContent = `Uploading "${file.name}" to Emby...`;
     try {
-      await localApiJson('/api/upload-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          serverUrl: currentServerUrl,
-          apiKey: currentApiKey,
-          itemId: currentImageModalItem.Id,
-          imageType: 'Primary',
-          base64Data: reader.result,
-          mimeType: file.type || ''
-        })
-      });
+      await uploadLocalFileHybrid(currentImageModalItem.Id, 'Primary', reader.result, file.type || '');
       const itemId = currentImageModalItem.Id;
       await reloadSingleItemCard(itemId);
       setItemStatus(itemId, `Local poster "${file.name}" uploaded to Emby!`, 'ok');

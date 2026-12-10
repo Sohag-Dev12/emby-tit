@@ -2,6 +2,16 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.0] - 2026-12-11
+
+### Added
+- **Hybrid PC Local + Global Web Architecture:**
+  - Added `pc-local/` folder (`start.bat`, `helper-only.bat`, `README.md`) for running full Python helper features locally or alongside GitHub Pages.
+  - Added `global/` folder (`index.html`, `README.md`) for direct GitHub Pages Global Web access (`https://sohag-dev12.github.io/emby-tit/global/`).
+- Added browser-direct **Global Mode** fallbacks in `script.js`: CORS-enabled Wikipedia (`origin=*`), Wikidata (`origin=*`), and TVMaze lookup, direct `BaseItemDto` updates, direct Emby `RemoteImages/Download`, and direct Base64 local file image uploads.
+- Added **Use CORS Proxy** toggle and URL setting for accessing HTTP Emby servers from HTTPS GitHub Pages.
+- Added CORS and `Access-Control-Allow-Private-Network: true` headers + `OPTIONS` handling to `server.py` so `https://sohag-dev12.github.io/emby-tit/` can automatically connect to `http://127.0.0.1:8765` when `pc-local/helper-only.bat` is running.
+
 ## [1.4.0] - 2026-12-11
 
 ### Added

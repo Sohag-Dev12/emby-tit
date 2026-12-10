@@ -54,7 +54,7 @@ jobs:
           echo "Packaging emby-tit for tag: ${TAG}"
 
           mkdir -p dist/emby-tit
-          cp index.html script.js styles.css server.py start.bat upload.bat README.md CHANGELOG.md dist/emby-tit/
+          cp index.html script.js styles.css server.py start.bat upload.bat favicon.svg robots.txt sitemap.xml README.md CHANGELOG.md dist/emby-tit/
           cp -r old dist/emby-tit/
 
           cd dist

@@ -30,7 +30,7 @@ jobs:
       - name: Stage Web Assets
         run: |
           mkdir -p _site
-          cp index.html styles.css script.js README.md CHANGELOG.md _site/
+          cp index.html styles.css script.js favicon.svg robots.txt sitemap.xml README.md CHANGELOG.md _site/
           cp -r old _site/
 
       - name: Setup Pages

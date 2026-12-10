@@ -18,6 +18,7 @@ A lightweight local web tool and Python helper for **Emby Media Server** to find
 - `upload.bat` — Interactive GitHub uploader for `https://github.com/Sohag-Dev12/emby-tit.git`.
 - `.github/workflows/release.yml` — GitHub Actions workflow that automatically packages `emby-tit.zip` and publishes a GitHub Release on every push to `main` or `v*` tag.
 - `.github/workflows/pages.yml` — GitHub Actions workflow that deploys the static web app (`index.html`, `styles.css`, `script.js`, `old/`) to GitHub Pages on push to `main`.
+- `favicon.svg`, `robots.txt`, `sitemap.xml` — Vector favicon and SEO indexing configuration.
 - `old/` — Archived earlier versions with an index page:
   - `old/index.html` — Archive index linking all old versions.
   - `old/indexv1.html` — v1.0.0 (TMDb & IMDb Updated Media Viewer).

@@ -11,6 +11,7 @@ All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in thi
 - Added **⚡ Quick Scan** (fast fields query with timing), **🗄️ Scan Emby** (`POST /emby/Library/Refresh` or `POST /emby/Items/{ParentId}/Refresh`), **🔁 Re-Scan List**, and **Auto-hide fixed items after update** toggle.
 - Parallelized IMDb Suggest, TVMaze, and Wikipedia/Wikidata calls inside `server.py` using `ThreadPoolExecutor` with a thread-safe `_CACHE_LOCK`.
 - Added `.github/workflows/pages.yml` for GitHub Pages deployment alongside `.github/workflows/release.yml` ZIP build & release publishing.
+- Added SEO optimization (`favicon.svg`, `robots.txt`, `sitemap.xml`, Open Graph, Twitter Cards, canonical URL, and `SoftwareApplication` JSON-LD structured data in `index.html`).
 
 ## [1.3.2] - 2026-12-11
 

@@ -3,7 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Emby Missing TMDb &amp; IMDb Finder v1.4.0</title>
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.4.0)</title>
+  <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, or poster metadata. Auto-identify across Emby, IMDb, TVMaze, Wikipedia, and Wikidata, run parallel batch updates, and upload posters directly from web image search." />
+  <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
+  <meta name="author" content="Sohag-Dev12" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="canonical" href="https://sohag-dev12.github.io/emby-tit/" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="emby-tit" />
+  <meta property="og:title" content="emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Updater" />
+  <meta property="og:description" content="Scan Emby libraries for missing TMDb/IMDb IDs and posters, auto-match across multiple databases in parallel, and upload posters from the web." />
+  <meta property="og:url" content="https://sohag-dev12.github.io/emby-tit/" />
+
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="emby-tit — Emby Missing TMDb &amp; IMDb Finder" />
+  <meta name="twitter:description" content="Find missing Emby movie &amp; TV metadata, auto-identify via IMDb/TMDb/Wikidata, and upload posters from web image search." />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "emby-tit — Emby Missing TMDb & IMDb Finder",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows, Linux, macOS, Web",
+    "softwareVersion": "1.4.0",
+    "url": "https://sohag-dev12.github.io/emby-tit/",
+    "codeRepository": "https://github.com/Sohag-Dev12/emby-tit",
+    "author": {
+      "@type": "Person",
+      "name": "Sohag-Dev12"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "description": "Web tool and local Python helper for Emby Media Server to find missing TMDb, IMDb, and poster metadata, auto-update across multiple databases, and upload posters from web image search."
+  }
+  </script>
+
   <link rel="stylesheet" href="styles.css?v=1.4.0" />
 </head>
 <body>
@@ -229,6 +270,7 @@
           <tr><td><code>upload.bat</code></td><td>GitHub uploader &amp; release tag helper for <code>Sohag-Dev12/emby-tit</code></td></tr>
           <tr><td><code>.github/workflows/release.yml</code></td><td>Auto-packages <code>emby-tit.zip</code> &amp; publishes GitHub Releases on updates</td></tr>
           <tr><td><code>.github/workflows/pages.yml</code></td><td>Deploys web app &amp; <code>old/</code> archive to GitHub Pages on push to <code>main</code></td></tr>
+          <tr><td><code>favicon.svg</code> / <code>robots.txt</code> / <code>sitemap.xml</code></td><td>App icon and search engine SEO indexing files</td></tr>
           <tr><td><code>README.md</code></td><td>Setup guide &amp; feature overview</td></tr>
           <tr><td><code>CHANGELOG.md</code></td><td>Full release history</td></tr>
           <tr><td><a href="old/index.html" style="color:#38bdf8;"><code>old/index.html</code></a></td><td>Old versions index page</td></tr>

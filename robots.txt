@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sohag-dev12.github.io/emby-tit/sitemap.xml

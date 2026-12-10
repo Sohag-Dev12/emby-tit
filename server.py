@@ -3,19 +3,23 @@ import html
 import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyMetadataHelper/1.0 (local desktop tool)"
+WIKI_UA = "EmbyTitFinder/1.4.0 (https://github.com/Sohag-Dev12/emby-tit)"
+_JSON_CACHE = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def http_get_bytes(url, headers=None, timeout=12):
@@ -28,9 +32,17 @@ def http_get_bytes(url, headers=None, timeout=12):
         return resp.read(), resp.headers.get("Content-Type", ""), resp.geturl()
 
 
-def http_get_json(url, headers=None, timeout=12):
+def http_get_json(url, headers=None, timeout=12, use_cache=False):
+    if use_cache:
+        with _CACHE_LOCK:
+            if url in _JSON_CACHE:
+                return _JSON_CACHE[url]
     data, _, _ = http_get_bytes(url, headers=headers, timeout=timeout)
-    return json.loads(data.decode("utf-8", errors="replace"))
+    parsed = json.loads(data.decode("utf-8", errors="replace"))
+    if use_cache:
+        with _CACHE_LOCK:
+            _JSON_CACHE[url] = parsed
+    return parsed
 
 
 def detect_image_mime(data, header_ct=""):
@@ -103,31 +115,56 @@ def search_tvmaze(query):
         return []
 
 
-def search_wikipedia_wikidata(query, media_type="Series"):
+def search_wikipedia_wikidata(query, media_type="Series", match_name="", hint=""):
     try:
         wiki_url = (
             "https://en.wikipedia.org/w/api.php?action=query&generator=search"
-            f"&gsrsearch={urllib.parse.quote(query)}&gsrlimit=4"
-            "&prop=pageimages|extracts|pageprops&exintro=1&explaintext=1"
+            f"&gsrsearch={urllib.parse.quote(query)}&gsrlimit=5"
+            "&prop=pageimages|extracts|pageprops&exintro=1&explaintext=1&exlimit=max"
             "&pithumbsize=900&format=json"
         )
-        data = http_get_json(wiki_url, headers={"User-Agent": WIKI_UA}, timeout=8)
+        data = http_get_json(wiki_url, headers={"User-Agent": WIKI_UA}, timeout=10, use_cache=True)
         pages = list((data.get("query") or {}).get("pages", {}).values())
         pages.sort(key=lambda p: p.get("index", 999))
 
+        match_l = (match_name or "").lower().strip()
+        hint_l = (hint or "").lower().strip()
+
+        def pre_score(p):
+            title_l = (p.get("title") or "").lower()
+            extract_l = (p.get("extract") or "").lower()
+            s = 0
+            if match_l:
+                if title_l == match_l or title_l.startswith(f"{match_l} (") or title_l.startswith(f"{match_l}:"):
+                    s += 10
+                elif match_l in title_l:
+                    s += 4
+            if hint_l and (hint_l in title_l or hint_l in extract_l):
+                s += 6
+            if media_type == "Series" and ("television series" in title_l or "tv series" in title_l or "television series" in extract_l or "web series" in extract_l):
+                s += 4
+            elif media_type == "Movie" and ("film" in title_l or "film" in extract_l):
+                s += 4
+            return s
+
+        if match_l:
+            pages.sort(key=pre_score, reverse=True)
+
         results = []
-        for page in pages[:3]:
+        # Fetch Wikidata claims only for the top matching candidate (avoids rate limits)
+        for idx, page in enumerate(pages[:3]):
             extract = (page.get("extract") or "").strip()
             thumb = (page.get("thumbnail") or {}).get("source", "")
             qid = (page.get("pageprops") or {}).get("wikibase_item", "")
             imdb_id = ""
             tmdb_id = ""
-            if qid:
+            if qid and idx == 0:
                 try:
                     wd = http_get_json(
-                        f"https://www.wikidata.org/wiki/Special:EntityData/{qid}.json",
+                        f"https://www.wikidata.org/w/api.php?action=wbgetentities&ids={urllib.parse.quote(qid)}&props=claims&format=json",
                         headers={"User-Agent": WIKI_UA},
-                        timeout=8,
+                        timeout=10,
+                        use_cache=True,
                     )
                     claims = (wd.get("entities") or {}).get(qid, {}).get("claims", {})
                     if "P345" in claims:
@@ -140,14 +177,18 @@ def search_wikipedia_wikidata(query, media_type="Series"):
                         tmdb_id = str(claims[alt_prop][0]["mainsnak"]["datavalue"]["value"])
                 except Exception:
                     pass
+            year_match = re.search(r"\b((?:19|20)\d{2})\b", extract[:250])
             results.append({
                 "source": "Wikipedia/Wikidata",
                 "title": page.get("title", ""),
                 "overview": extract,
+                "year": int(year_match.group(1)) if year_match else None,
                 "imdb_id": imdb_id,
                 "tmdb_id": tmdb_id,
                 "poster_url": thumb,
+                "score": pre_score(page) + (4 if imdb_id else 0) + (4 if tmdb_id else 0),
             })
+        results.sort(key=lambda r: r.get("score", 0), reverse=True)
         return results
     except Exception:
         return []
@@ -193,50 +234,103 @@ def search_all_images(query):
     return results[:30]
 
 
-def lookup_metadata(name, year="", media_type="Series"):
+def lookup_metadata(name, year="", media_type="Series", hint=""):
     query_with_year = f"{name} {year}".strip() if year else name
-    imdb_hits = search_imdb_suggest(name)
-    tvmaze_hits = search_tvmaze(name) if media_type != "Movie" else []
-    wiki_hits = search_wikipedia_wikidata(query_with_year, media_type=media_type)
-    if not wiki_hits and year:
-        wiki_hits = search_wikipedia_wikidata(name, media_type=media_type)
 
+    def fetch_imdb():
+        hits = search_imdb_suggest(query_with_year)
+        if not hits and year:
+            hits = search_imdb_suggest(name)
+        return hits
+
+    def fetch_tvmaze():
+        return search_tvmaze(name) if media_type != "Movie" else []
+
+    def fetch_wiki():
+        wiki_queries = []
+        if hint:
+            wiki_queries.append(f"{name} {hint}".strip())
+        if year:
+            wiki_queries.append(f"{name} {year}".strip())
+        if not wiki_queries or name not in wiki_queries:
+            wiki_queries.append(name)
+
+        hits = []
+        seen_titles = set()
+        for wq in wiki_queries[:2]:
+            for wh in search_wikipedia_wikidata(wq, media_type=media_type, match_name=name, hint=hint):
+                if wh["title"] not in seen_titles:
+                    seen_titles.add(wh["title"])
+                    hits.append(wh)
+            if any(w.get("score", 0) >= 14 and (w.get("imdb_id") or w.get("tmdb_id")) for w in hits):
+                break
+        return hits
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_imdb = pool.submit(fetch_imdb)
+        f_tvmaze = pool.submit(fetch_tvmaze)
+        f_wiki = pool.submit(fetch_wiki)
+        imdb_hits = f_imdb.result()
+        tvmaze_hits = f_tvmaze.result()
+        wiki_hits = f_wiki.result()
+
+    wiki_hits.sort(key=lambda w: w.get("score", 0), reverse=True)
     target_lower = name.lower().strip()
 
-    def pick_imdb():
-        if not imdb_hits:
-            return None
-        scored = []
-        for h in imdb_hits:
-            score = 0
-            title_l = (h.get("title") or "").lower()
-            kind_l = (h.get("kind") or "").lower()
-            if title_l == target_lower:
-                score += 5
-            elif target_lower in title_l or title_l in target_lower:
-                score += 2
-            if year and h.get("year") and str(h["year"]) == str(year):
-                score += 4
-            if media_type == "Series" and "series" in kind_l:
-                score += 3
-            elif media_type == "Movie" and "movie" in kind_l:
-                score += 3
-            if h.get("poster_url"):
-                score += 1
-            scored.append((score, h))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        return scored[0][1]
+    def score_imdb(h):
+        score = 0
+        title_l = (h.get("title") or "").lower()
+        kind_l = (h.get("kind") or "").lower()
+        if title_l == target_lower or title_l.startswith(f"{target_lower}:"):
+            score += 6
+        elif target_lower in title_l or title_l in target_lower:
+            score += 2
+        if year and h.get("year") and str(h["year"]) == str(year):
+            score += 4
+        if media_type == "Series" and "series" in kind_l:
+            score += 4
+        elif media_type == "Movie" and "movie" in kind_l:
+            score += 4
+        elif media_type == "Series" and "movie" in kind_l:
+            score -= 3
+        if h.get("poster_url"):
+            score += 1
+        return score
 
-    best_imdb = pick_imdb()
-    best_tvmaze = tvmaze_hits[0] if tvmaze_hits else None
+    best_imdb = None
+    best_imdb_score = -999
+    if imdb_hits:
+        scored_imdb = sorted(((score_imdb(h), h) for h in imdb_hits), key=lambda x: x[0], reverse=True)
+        best_imdb_score, best_imdb = scored_imdb[0]
+
+    target_lower = name.lower().strip()
+    best_tvmaze = None
+    for tm in tvmaze_hits:
+        tm_title = (tm.get("title") or "").lower()
+        if tm_title == target_lower or tm_title.startswith(f"{target_lower}:") or tm_title.startswith(f"{target_lower} ("):
+            best_tvmaze = tm
+            break
     best_wiki = wiki_hits[0] if wiki_hits else None
 
-    imdb_id = (
-        (best_imdb and best_imdb.get("imdb_id"))
-        or (best_wiki and best_wiki.get("imdb_id"))
-        or (best_tvmaze and best_tvmaze.get("imdb_id"))
-        or ""
-    )
+    wiki_strong = bool(best_wiki and best_wiki.get("score", 0) >= 12 and (best_wiki.get("imdb_id") or best_wiki.get("tmdb_id")))
+    if wiki_strong and best_imdb_score < 8:
+        imdb_id = best_wiki.get("imdb_id") or (best_imdb and best_imdb.get("imdb_id")) or ""
+    else:
+        imdb_id = (
+            (best_imdb and best_imdb.get("imdb_id") if best_imdb_score >= 5 else "")
+            or (best_wiki and best_wiki.get("imdb_id"))
+            or (best_tvmaze and best_tvmaze.get("imdb_id"))
+            or (best_imdb and best_imdb.get("imdb_id"))
+            or ""
+        )
+
+    imdb_exact = None
+    if imdb_id and (not best_imdb or best_imdb.get("imdb_id") != imdb_id):
+        exact_hits = search_imdb_suggest(imdb_id)
+        imdb_exact = exact_hits[0] if exact_hits else None
+    elif best_imdb and best_imdb.get("imdb_id") == imdb_id:
+        imdb_exact = best_imdb
+
     tmdb_id = (best_wiki and best_wiki.get("tmdb_id")) or ""
     overview = (
         (best_wiki and best_wiki.get("overview"))
@@ -244,16 +338,18 @@ def lookup_metadata(name, year="", media_type="Series"):
         or ""
     )
     found_year = (
-        (best_imdb and best_imdb.get("year"))
+        (imdb_exact and imdb_exact.get("year"))
+        or (best_wiki and best_wiki.get("year"))
         or (best_tvmaze and best_tvmaze.get("year"))
         or None
     )
+    canonical_title = (imdb_exact and imdb_exact.get("title")) or ""
     genres = (best_tvmaze and best_tvmaze.get("genres")) or []
 
     posters = []
     seen = set()
     for src in [
-        (best_imdb and best_imdb.get("poster_url"), "IMDb"),
+        (imdb_exact and imdb_exact.get("poster_url"), "IMDb"),
         (best_tvmaze and best_tvmaze.get("poster_url"), "TVMaze"),
         (best_wiki and best_wiki.get("poster_url"), "Wikipedia"),
     ]:
@@ -264,11 +360,12 @@ def lookup_metadata(name, year="", media_type="Series"):
     return {
         "imdb_id": imdb_id,
         "tmdb_id": tmdb_id,
+        "title": canonical_title,
         "year": found_year,
         "overview": overview,
         "genres": genres,
         "posters": posters,
-        "imdb_candidates": imdb_hits[:5],
+        "imdb_candidates": ([imdb_exact] if imdb_exact else []) + [h for h in imdb_hits[:4] if not imdb_exact or h.get("imdb_id") != imdb_id],
     }
 
 
@@ -332,10 +429,11 @@ class AppHandler(SimpleHTTPRequestHandler):
             name = (qs.get("name") or [""])[0].strip()
             year = (qs.get("year") or [""])[0].strip()
             media_type = (qs.get("type") or ["Series"])[0].strip()
+            hint = (qs.get("hint") or [""])[0].strip()
             if not name:
                 self.send_json(400, {"error": "Missing parameter name"})
                 return
-            result = lookup_metadata(name, year=year, media_type=media_type)
+            result = lookup_metadata(name, year=year, media_type=media_type, hint=hint)
             self.send_json(200, result)
             return
 

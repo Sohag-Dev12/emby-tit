@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.3.1) */
-const APP_VERSION = '1.3.1';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.4.0) */
+const APP_VERSION = '1.4.0';
 
 let loadedItems = [];
 let currentServerUrl = '';
@@ -11,6 +11,8 @@ let lastFilteredItems = [];
 let currentImageModalItem = null;
 let backendAvailable = false;
 let backendVersion = '';
+let batchRunning = false;
+let batchAbortRequested = false;
 
 document.getElementById('serverUrl').value = localStorage.getItem('emby_server_url') || 'http://localhost:8096';
 document.getElementById('apiKey').value = localStorage.getItem('emby_api_key') || '';
@@ -19,6 +21,32 @@ document.getElementById('parentIdInput').value = savedParentId !== null ? savedP
 if (localStorage.getItem('emby_item_types')) {
   document.getElementById('itemTypes').value = localStorage.getItem('emby_item_types');
 }
+const savedFilter = localStorage.getItem('emby_provider_filter');
+if (savedFilter && [...document.getElementById('providerFilter').options].some(o => o.value === savedFilter)) {
+  document.getElementById('providerFilter').value = savedFilter;
+}
+if (localStorage.getItem('emby_refresh_mode')) {
+  document.getElementById('refreshMode').value = localStorage.getItem('emby_refresh_mode');
+}
+if (localStorage.getItem('emby_concurrency')) {
+  document.getElementById('concurrencySelect').value = localStorage.getItem('emby_concurrency');
+}
+document.getElementById('autoHideUpdated').checked = localStorage.getItem('emby_auto_hide') === 'true';
+
+function savePreferences() {
+  localStorage.setItem('emby_refresh_mode', document.getElementById('refreshMode').value);
+  localStorage.setItem('emby_concurrency', document.getElementById('concurrencySelect').value);
+  localStorage.setItem('emby_auto_hide', String(document.getElementById('autoHideUpdated').checked));
+}
+
+['serverUrl', 'apiKey', 'parentIdInput'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener('keydown', e => {
+      if (e.key === 'Enter') loadUpdatedItems();
+    });
+  }
+});
 
 async function checkBackendHealth() {
   const banner = document.getElementById('backendBanner');
@@ -130,13 +158,36 @@ function getProviders(item) {
   };
 }
 
-function parseTitleAndYear(rawTitle, productionYear = '') {
+function extractRegionHint(rawTitle, itemPath = '') {
+  const combined = `${rawTitle || ''} ${itemPath || ''}`;
+  const hints = ['Korean', 'Bangla', 'Bengali', 'Hindi', 'Japanese', 'Anime', 'Turkish', 'Tamil', 'Telugu', 'Chinese', 'Thai', 'Indonesian', 'Malayalam'];
+  for (const h of hints) {
+    if (new RegExp(`\\b${h}\\b`, 'i').test(combined)) {
+      return h === 'Bengali' ? 'Bangla' : h;
+    }
+  }
+  return '';
+}
+
+function parseTitleAndYear(rawTitle, productionYear = '', itemPath = '') {
   let text = String(rawTitle || '').trim();
-  // Strip audio channel patterns like 5.1 / 7.1 before turning dots into spaces
-  text = text.replace(/\b(?:ddp?|aac|ac3|dts)?\s*[57]\.1\b/gi, ' ');
-  // Normalize dots and underscores to spaces FIRST so word boundaries work reliably
+  const hint = extractRegionHint(text, itemPath);
+
+  // Strip codec+release-group suffixes first (e.g., x264-1918, x265-RARBG) so -1918 is never mistaken for a year
+  text = text.replace(/\b(?:x264|x265|h264|h265|hevc|avc|xvid|divx)-[a-z0-9]+\b/gi, ' ');
+  // Strip audio channel tags (DDP2.0, DDP5.1, AAC2.0, 5.1, 7.1) before normalizing dots
+  text = text.replace(/\b(?:ddp?|aac|ac3|eac3|dts)?\s*[257]\.[01]\b/gi, ' ');
+  // Normalize dots and underscores to spaces
   text = text.replace(/[._]+/g, ' ');
   text = text.replace(/\[[^\]]*\]/g, ' ');
+
+  // Remove streaming, resolution, audio, and season/episode tags BEFORE year detection
+  text = text.replace(
+    /\b(?:1080p|720p|2160p|480p|4k|uhd|hdr|sdr|web-dl|webdl|webrip|hdrip|bluray|brrip|dvdrip|hdtv|amzn|amazon|nf|netflix|dsnp|hotstar|hs|hmax|atvp|zee5|sonyliv|hoichoi|chorki|binge|x264|x265|h264|h265|hevc|aac|ac3|eac3|atmos|dts|10bit|8bit|dual(?:\s*audio)?|multi(?:\s*audio)?|esubs?|msubs?|subbed|s\d{1,2}(?:e\d{1,2})?|season\s*\d+|bangla|hindi|bengali|english|tamil|telugu|malayalam|korean|japanese|turkish|dubbed|complete|proper|repack|remastered|extended|unrated)\b/gi,
+    ' '
+  );
+  // Strip trailing release group tags like "-1918" or "-YTS"
+  text = text.replace(/-[a-z0-9]{2,12}\s*$/i, ' ');
 
   let detectedYear = productionYear ? String(productionYear) : '';
   const yearMatch = text.match(/(?:^|\s|\()((?:19|20)\d{2})(?:\)|\s|$)/);
@@ -146,15 +197,11 @@ function parseTitleAndYear(rawTitle, productionYear = '') {
     text = text.replace(/(?:^|\s)(?:19|20)\d{2}(?=\s|$)/g, ' ');
   }
 
-  text = text.replace(
-    /\b(?:1080p|720p|2160p|480p|4k|uhd|hdr|web-dl|webdl|webrip|hdrip|bluray|brrip|dvdrip|hdtv|x264|x265|h264|h265|hevc|aac|esub|esubs|dual\s*audio|s\d{1,2}(?:e\d{1,2})?|season\s*\d+|bangla|hindi|bengali|english|tamil|telugu|dubbed|complete|proper|repack)\b/gi,
-    ' '
-  );
-
   text = text.replace(/\s+-\s*$/, '').replace(/\s+/g, ' ').trim();
   return {
     name: text || String(rawTitle || '').trim(),
-    year: detectedYear
+    year: detectedYear,
+    hint
   };
 }
 
@@ -277,11 +324,13 @@ async function loadUpdatedItems() {
   localStorage.setItem('emby_api_key', apiKey);
   localStorage.setItem('emby_parent_id', parentId);
   localStorage.setItem('emby_item_types', itemTypes);
+  localStorage.setItem('emby_provider_filter', providerFilter);
   currentServerUrl = serverUrl;
   currentApiKey = apiKey;
 
+  const startedAt = performance.now();
   btn.disabled = true;
-  statusEl.textContent = 'Connecting to Emby API and checking missing metadata...';
+  statusEl.textContent = 'Quick scanning Emby API for missing metadata...';
   resultsEl.innerHTML = '';
 
   try {
@@ -291,10 +340,14 @@ async function loadUpdatedItems() {
     ]);
     currentServerId = serverId;
 
+    const fieldsList = providerFilter === 'missing_overview'
+      ? 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,ImageTags,Overview'
+      : 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,ImageTags';
+
     const params = new URLSearchParams({
       Recursive: 'true',
       IncludeItemTypes: itemTypes,
-      Fields: 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,Overview,ImageTags',
+      Fields: fieldsList,
       SortBy: 'DateLastSaved',
       SortOrder: 'Descending'
     });
@@ -306,8 +359,18 @@ async function loadUpdatedItems() {
       params.set('HasTmdbId', 'false');
     } else if (providerFilter === 'missing_imdb') {
       params.set('HasImdbId', 'false');
+    } else if (providerFilter === 'missing_tmdb_has_imdb') {
+      params.set('HasTmdbId', 'false');
+      params.set('HasImdbId', 'true');
+    } else if (providerFilter === 'missing_imdb_has_tmdb') {
+      params.set('HasTmdbId', 'true');
+      params.set('HasImdbId', 'false');
     } else if (providerFilter === 'has_both') {
       params.set('HasTmdbId', 'true');
+      params.set('HasImdbId', 'true');
+    } else if (providerFilter === 'has_tmdb') {
+      params.set('HasTmdbId', 'true');
+    } else if (providerFilter === 'has_imdb') {
       params.set('HasImdbId', 'true');
     }
 
@@ -319,23 +382,67 @@ async function loadUpdatedItems() {
     loadedItems = (data.Items || []).filter(item => {
       const { tmdb, imdb } = getProviders(item);
       const hasPrimary = Boolean(item.ImageTags && item.ImageTags.Primary);
+      const hasOverview = Boolean((item.Overview || '').trim());
+      if (providerFilter === 'all') return true;
       if (providerFilter === 'missing_both') return !tmdb && !imdb;
       if (providerFilter === 'missing_either') return !tmdb || !imdb;
       if (providerFilter === 'missing_any_or_img') return !tmdb || !imdb || !hasPrimary;
-      if (providerFilter === 'missing_image') return !hasPrimary;
       if (providerFilter === 'missing_tmdb') return !tmdb;
       if (providerFilter === 'missing_imdb') return !imdb;
+      if (providerFilter === 'missing_tmdb_has_imdb') return !tmdb && Boolean(imdb);
+      if (providerFilter === 'missing_imdb_has_tmdb') return Boolean(tmdb) && !imdb;
+      if (providerFilter === 'missing_image') return !hasPrimary;
+      if (providerFilter === 'missing_overview') return !hasOverview;
       if (providerFilter === 'has_both') return Boolean(tmdb && imdb);
+      if (providerFilter === 'has_tmdb') return Boolean(tmdb);
+      if (providerFilter === 'has_imdb') return Boolean(imdb);
+      if (providerFilter === 'has_image') return hasPrimary;
       return true;
     });
 
-    renderFiltered();
+    const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(2);
+    renderFiltered(elapsedSec);
   } catch (err) {
     loadedItems = [];
     statusEl.className = 'status error';
     statusEl.textContent = `Error: ${err.message}. Check your Emby Server URL, API Key, and CORS settings.`;
   } finally {
     btn.disabled = false;
+  }
+}
+
+async function scanEmbyServerLibrary() {
+  const serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/+$/, '');
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const parentId = document.getElementById('parentIdInput').value.trim() || document.getElementById('librarySelect').value;
+  const statusEl = document.getElementById('status');
+  const libBtn = document.getElementById('libScanBtn');
+
+  if (!serverUrl || !apiKey) {
+    statusEl.className = 'status error';
+    statusEl.textContent = 'Please enter both your Emby Server URL and API Key.';
+    return;
+  }
+
+  libBtn.disabled = true;
+  statusEl.className = 'status';
+  statusEl.textContent = parentId
+    ? `Triggering Emby server scan for library ID ${parentId}...`
+    : 'Triggering full Emby server library scan...';
+
+  try {
+    const endpoint = parentId
+      ? `/emby/Items/${encodeURIComponent(parentId)}/Refresh?Recursive=true`
+      : '/emby/Library/Refresh?Recursive=true';
+    await embyPost(serverUrl, apiKey, endpoint);
+    statusEl.textContent = 'Emby library scan started! Waiting 1.5s then quick-scanning items...';
+    await new Promise(r => setTimeout(r, 1500));
+    await loadUpdatedItems();
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = `Library scan failed: ${err.message}`;
+  } finally {
+    libBtn.disabled = false;
   }
 }
 
@@ -354,7 +461,7 @@ function onLibraryChange() {
   }
 }
 
-function renderFiltered() {
+function renderFiltered(elapsedSec = '') {
   const statusEl = document.getElementById('status');
   const resultsEl = document.getElementById('results');
   const query = document.getElementById('searchInput').value.trim().toLowerCase();
@@ -384,11 +491,13 @@ function renderFiltered() {
   });
 
   lastFilteredItems = filtered;
-  const autoAllBtn = document.getElementById('autoAllBtn');
-  autoAllBtn.style.display = filtered.length > 0 ? 'inline-block' : 'none';
+  const hasVisible = filtered.length > 0;
+  document.getElementById('autoAllBtn').style.display = hasVisible ? 'inline-block' : 'none';
+  document.getElementById('refreshAllBtn').style.display = hasVisible ? 'inline-block' : 'none';
+  document.getElementById('rescanBtn').style.display = currentServerUrl ? 'inline-block' : 'none';
 
   statusEl.className = 'status';
-  statusEl.textContent = `Showing ${filtered.length} matching item(s) (of ${loadedItems.length} loaded).`;
+  statusEl.textContent = `Showing ${filtered.length} matching item(s) (of ${loadedItems.length} loaded)${elapsedSec ? ` in ${elapsedSec}s` : ''}.`;
 
   if (filtered.length === 0) {
     resultsEl.innerHTML = '<div class="card">No matching items found. Everything in this selection has TMDb &amp; IMDb metadata!</div>';
@@ -506,31 +615,49 @@ function pickBestSearchMatch(results, cleanName, year) {
   return scored[0].r;
 }
 
+function getRefreshConfig() {
+  const mode = (document.getElementById('refreshMode') && document.getElementById('refreshMode').value) || 'full';
+  if (mode === 'missing_only') {
+    return { metaMode: 'Default', imgMode: 'Default', replaceMeta: 'false', replaceImages: 'false' };
+  }
+  if (mode === 'images_only') {
+    return { metaMode: 'Default', imgMode: 'FullRefresh', replaceMeta: 'false', replaceImages: 'true' };
+  }
+  if (mode === 'metadata_only') {
+    return { metaMode: 'FullRefresh', imgMode: 'Default', replaceMeta: 'true', replaceImages: 'false' };
+  }
+  return { metaMode: 'FullRefresh', imgMode: 'FullRefresh', replaceMeta: 'true', replaceImages: 'true' };
+}
+
 async function applyMatchAndRefresh(item, matchObj) {
+  const cfg = getRefreshConfig();
   await embyPost(
     currentServerUrl,
     currentApiKey,
-    `/emby/Items/RemoteSearch/Apply/${encodeURIComponent(item.Id)}?ReplaceAllImages=true`,
+    `/emby/Items/RemoteSearch/Apply/${encodeURIComponent(item.Id)}?ReplaceAllImages=${cfg.replaceImages}`,
     matchObj
   );
   await forceRefreshMetadataAndImages(item.Id);
 }
 
 async function forceRefreshMetadataAndImages(itemId) {
+  const cfg = getRefreshConfig();
   await embyPost(
     currentServerUrl,
     currentApiKey,
-    `/emby/Items/${encodeURIComponent(itemId)}/Refresh?Recursive=true&MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh&ReplaceAllMetadata=true&ReplaceAllImages=true`
+    `/emby/Items/${encodeURIComponent(itemId)}/Refresh?Recursive=true&MetadataRefreshMode=${cfg.metaMode}&ImageRefreshMode=${cfg.imgMode}&ReplaceAllMetadata=${cfg.replaceMeta}&ReplaceAllImages=${cfg.replaceImages}`
   );
 }
 
-async function reloadSingleItemCard(itemId) {
-  await new Promise(r => setTimeout(r, 1500));
+async function reloadSingleItemCard(itemId, waitMs = 1500) {
+  if (waitMs > 0) {
+    await new Promise(r => setTimeout(r, waitMs));
+  }
   try {
     const data = await embyFetchJson(
       currentServerUrl,
       currentApiKey,
-      `/emby/Items?Ids=${encodeURIComponent(itemId)}&Fields=ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,Overview,ImageTags`
+      `/emby/Items?Ids=${encodeURIComponent(itemId)}&Fields=ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ImageTags`
     );
     const updated = (data.Items || [])[0];
     if (!updated) return null;
@@ -572,19 +699,20 @@ async function reloadSingleItemCard(itemId) {
   }
 }
 
-async function autoFindAndUpdate(itemId) {
+async function autoFindAndUpdate(itemId, batchMode = false) {
   const item = loadedItems.find(x => x.Id === itemId);
   if (!item) return false;
-  const parsed = parseTitleAndYear(item.Name, item.ProductionYear);
+  const parsed = parseTitleAndYear(item.Name, item.ProductionYear, item.Path);
   const cleanName = parsed.name;
   const searchYear = parsed.year;
+  const searchHint = parsed.hint;
 
-  setItemStatus(itemId, `Checking Emby DB & web databases for "${cleanName}"${searchYear ? ` (${searchYear})` : ''}...`);
+  setItemStatus(itemId, `Checking Emby DB & web databases for "${cleanName}"${searchYear ? ` (${searchYear})` : ''}${searchHint ? ` [${searchHint}]` : ''}...`);
   try {
     let backendError = '';
     const [embyResults, webMeta] = await Promise.all([
       searchRemoteProviders(item, cleanName, searchYear).catch(() => []),
-      localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(cleanName)}&year=${encodeURIComponent(searchYear)}&type=${encodeURIComponent(item.Type)}`)
+      localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(cleanName)}&year=${encodeURIComponent(searchYear)}&type=${encodeURIComponent(item.Type)}&hint=${encodeURIComponent(searchHint)}`)
         .catch(err => {
           backendError = err.message;
           return null;
@@ -593,7 +721,7 @@ async function autoFindAndUpdate(itemId) {
 
     let appliedDb = false;
 
-    if (embyResults.length > 0) {
+    if (embyResults.length > 0 && !(searchHint && !searchYear && !item.ProductionYear)) {
       const best = pickBestSearchMatch(embyResults, cleanName, searchYear);
       setItemStatus(itemId, `Applying Emby DB match "${best.Name || cleanName}"...`);
       await applyMatchAndRefresh(item, best);
@@ -602,12 +730,18 @@ async function autoFindAndUpdate(itemId) {
       const providerIds = {};
       if (webMeta.tmdb_id) providerIds.Tmdb = webMeta.tmdb_id;
       if (webMeta.imdb_id) providerIds.Imdb = webMeta.imdb_id;
-      setItemStatus(itemId, `Found external ID (${webMeta.tmdb_id || webMeta.imdb_id}). Applying to Emby...`);
+      const resolvedName = webMeta.title || cleanName;
+      setItemStatus(itemId, `Found external match "${resolvedName}" (${webMeta.tmdb_id || webMeta.imdb_id}). Applying to Emby...`);
       await applyMatchAndRefresh(item, {
-        Name: cleanName,
+        Name: resolvedName,
         ProductionYear: webMeta.year || (searchYear ? Number(searchYear) : undefined),
         ProviderIds: providerIds
       });
+      appliedDb = true;
+    } else if (embyResults.length > 0) {
+      const best = pickBestSearchMatch(embyResults, cleanName, searchYear);
+      setItemStatus(itemId, `Applying Emby DB match "${best.Name || cleanName}"...`);
+      await applyMatchAndRefresh(item, best);
       appliedDb = true;
     }
 
@@ -630,7 +764,7 @@ async function autoFindAndUpdate(itemId) {
       }).catch(() => {});
     }
 
-    let updated = await reloadSingleItemCard(itemId);
+    let updated = await reloadSingleItemCard(itemId, batchMode ? 300 : 1200);
     const hasPrimary = Boolean(updated && updated.ImageTags && updated.ImageTags.Primary);
     let uploadedWebImg = false;
 
@@ -665,7 +799,7 @@ async function autoFindAndUpdate(itemId) {
         }
       }
       if (uploadedWebImg) {
-        updated = await reloadSingleItemCard(itemId);
+        updated = await reloadSingleItemCard(itemId, 200);
       }
     }
 
@@ -678,6 +812,13 @@ async function autoFindAndUpdate(itemId) {
       else if (appliedDb) parts.push('DB Info & Img Updated');
       else parts.push('Info Updated');
       setItemStatus(itemId, `Updated! ${parts.join(' • ')}`, 'ok');
+      const cardEl = document.getElementById(`card-${itemId}`);
+      if (cardEl) {
+        cardEl.classList.add('card-updated');
+        if (document.getElementById('autoHideUpdated').checked) {
+          setTimeout(() => { cardEl.style.display = 'none'; }, 500);
+        }
+      }
       return true;
     }
 
@@ -694,31 +835,99 @@ async function autoFindAndUpdate(itemId) {
   }
 }
 
-async function autoUpdateAllVisible() {
-  const btn = document.getElementById('autoAllBtn');
-  const statusEl = document.getElementById('status');
-  const targets = [...lastFilteredItems];
-  if (!targets.length) return;
-
-  btn.disabled = true;
-  let okCount = 0;
-  for (let i = 0; i < targets.length; i++) {
-    statusEl.textContent = `Auto updating ${i + 1}/${targets.length}: ${targets[i].Name}...`;
-    const ok = await autoFindAndUpdate(targets[i].Id);
-    if (ok) okCount++;
-  }
-  btn.disabled = false;
-  statusEl.textContent = `Done! Successfully matched & updated ${okCount} of ${targets.length} item(s).`;
+function stopBatch() {
+  if (!batchRunning) return;
+  batchAbortRequested = true;
+  document.getElementById('stopBatchBtn').disabled = true;
+  document.getElementById('status').textContent = 'Stopping batch after current active items finish...';
 }
 
-async function refreshItemOnly(itemId) {
-  setItemStatus(itemId, 'Refreshing all images & metadata...');
+async function runBatchPool(targets, actionLabel, workerFn) {
+  if (!targets.length || batchRunning) return;
+  const autoAllBtn = document.getElementById('autoAllBtn');
+  const refreshAllBtn = document.getElementById('refreshAllBtn');
+  const rescanBtn = document.getElementById('rescanBtn');
+  const stopBtn = document.getElementById('stopBatchBtn');
+  const statusEl = document.getElementById('status');
+  const progWrap = document.getElementById('batchProgressWrap');
+  const progBar = document.getElementById('batchProgressBar');
+  const progText = document.getElementById('batchProgressText');
+
+  const concurrency = Math.max(1, Number(document.getElementById('concurrencySelect').value || 4));
+  batchRunning = true;
+  batchAbortRequested = false;
+  autoAllBtn.disabled = true;
+  refreshAllBtn.disabled = true;
+  rescanBtn.disabled = true;
+  stopBtn.style.display = 'inline-block';
+  stopBtn.disabled = false;
+  progWrap.style.display = 'block';
+  progBar.style.width = '0%';
+
+  let cursor = 0;
+  let completed = 0;
+  let okCount = 0;
+  let failCount = 0;
+  const startedAt = performance.now();
+
+  const updateProgress = (activeName = '') => {
+    const pct = Math.round((completed / targets.length) * 100);
+    const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
+    progBar.style.width = `${pct}%`;
+    progText.textContent = `${completed} / ${targets.length} (${pct}%) • Success: ${okCount} • Failed/Skipped: ${failCount} • Elapsed: ${elapsed}s${activeName ? ` • ${activeName}` : ''}`;
+  };
+
+  updateProgress();
+
+  const worker = async () => {
+    while (!batchAbortRequested) {
+      const idx = cursor++;
+      if (idx >= targets.length) break;
+      const item = targets[idx];
+      statusEl.textContent = `${actionLabel} (${completed + 1}/${targets.length}, ${concurrency}x): ${item.Name}...`;
+      const ok = await workerFn(item);
+      completed++;
+      if (ok) okCount++;
+      else failCount++;
+      updateProgress(item.Name);
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, () => worker()));
+
+  const totalTime = ((performance.now() - startedAt) / 1000).toFixed(1);
+  batchRunning = false;
+  autoAllBtn.disabled = false;
+  refreshAllBtn.disabled = false;
+  rescanBtn.disabled = false;
+  stopBtn.style.display = 'none';
+  updateProgress('');
+
+  statusEl.textContent = batchAbortRequested
+    ? `Stopped at ${completed}/${targets.length} (${totalTime}s). Updated: ${okCount}, Failed/Skipped: ${failCount}.`
+    : `Done in ${totalTime}s! ${actionLabel}: ${okCount} succeeded, ${failCount} failed/skipped out of ${targets.length}.`;
+}
+
+async function autoUpdateAllVisible() {
+  const targets = [...lastFilteredItems];
+  await runBatchPool(targets, 'Auto Find & Update', item => autoFindAndUpdate(item.Id, true));
+}
+
+async function refreshAllVisible() {
+  const targets = [...lastFilteredItems];
+  await runBatchPool(targets, 'Refreshing Media', item => refreshItemOnly(item.Id, true));
+}
+
+async function refreshItemOnly(itemId, batchMode = false) {
+  setItemStatus(itemId, 'Refreshing images & metadata...');
   try {
     await forceRefreshMetadataAndImages(itemId);
-    await reloadSingleItemCard(itemId);
-    setItemStatus(itemId, 'Full metadata & image refresh triggered in Emby.', 'ok');
+    await reloadSingleItemCard(itemId, batchMode ? 250 : 1200);
+    setItemStatus(itemId, 'Metadata & image refresh triggered in Emby.', 'ok');
+    return true;
   } catch (err) {
     setItemStatus(itemId, `Refresh failed: ${err.message}`, 'err');
+    return false;
   }
 }
 
@@ -728,7 +937,7 @@ function openIdentifyModal(itemId) {
   currentModalItem = item;
   currentSearchMatches = [];
 
-  const parsed = parseTitleAndYear(item.Name, item.ProductionYear);
+  const parsed = parseTitleAndYear(item.Name, item.ProductionYear, item.Path);
   const { tmdb, imdb } = getProviders(item);
   document.getElementById('identifyTitle').textContent = `Identify & Update: ${item.Name}`;
   document.getElementById('idSearchName').value = parsed.name;
@@ -770,9 +979,10 @@ async function runModalSearch() {
 
   try {
     const queryName = name || currentModalItem.Name;
+    const hint = extractRegionHint(currentModalItem.Name, currentModalItem.Path);
     const [embyResults, webMeta] = await Promise.all([
       searchRemoteProviders(currentModalItem, queryName, year, tmdbId, imdbId).catch(() => []),
-      localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(queryName)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(currentModalItem.Type)}`).catch(() => null)
+      localApiJson(`/api/lookup-metadata?name=${encodeURIComponent(queryName)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(currentModalItem.Type)}&hint=${encodeURIComponent(hint)}`).catch(() => null)
     ]);
 
     const combined = [...embyResults];
@@ -785,8 +995,8 @@ async function runModalSearch() {
         return (p.Imdb || p.imdb) === webMeta.imdb_id;
       });
       if (!alreadyHasImdb) {
-        combined.push({
-          Name: queryName,
+        combined.unshift({
+          Name: webMeta.title || queryName,
           ProductionYear: webMeta.year || (year ? Number(year) : undefined),
           ProviderIds: pids,
           Overview: webMeta.overview || '',

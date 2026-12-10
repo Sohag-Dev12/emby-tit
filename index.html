@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Emby Missing TMDb &amp; IMDb Finder v1.3.1</title>
-  <link rel="stylesheet" href="styles.css?v=1.3.1" />
+  <title>Emby Missing TMDb &amp; IMDb Finder v1.4.0</title>
+  <link rel="stylesheet" href="styles.css?v=1.4.0" />
 </head>
 <body>
   <div class="container">
@@ -14,7 +14,7 @@
         <p class="subtitle">Finds missing Movies &amp; TV Shows across all libraries, auto-updates metadata, and uploads posters from the web</p>
       </div>
       <div class="header-actions">
-        <span class="version-badge" id="appVersionBadge">v1.3.1</span>
+        <span class="version-badge" id="appVersionBadge">v1.4.0</span>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
       </div>
@@ -45,16 +45,26 @@
         <div>
           <label for="providerFilter">Metadata Filter</label>
           <select id="providerFilter" onchange="onFilterReload()">
+            <option value="all">All Items (Show Everything)</option>
             <option value="missing_both" selected>Missing Both (No TMDb &amp; No IMDb)</option>
             <option value="missing_either">Missing Either (No TMDb or No IMDb)</option>
             <option value="missing_any_or_img">Missing Metadata OR Missing Poster</option>
-            <option value="missing_image">Missing Poster Image Only</option>
             <option value="missing_tmdb">Missing TMDb Only</option>
             <option value="missing_imdb">Missing IMDb Only</option>
+            <option value="missing_tmdb_has_imdb">Has IMDb, Missing TMDb</option>
+            <option value="missing_imdb_has_tmdb">Has TMDb, Missing IMDb</option>
+            <option value="missing_image">Missing Poster Image Only</option>
+            <option value="missing_overview">Missing Overview / Description</option>
             <option value="has_both">Has Both TMDb &amp; IMDb</option>
+            <option value="has_tmdb">Has TMDb (Any IMDb)</option>
+            <option value="has_imdb">Has IMDb (Any TMDb)</option>
+            <option value="has_image">Has Poster Image</option>
           </select>
         </div>
-        <button id="scanBtn" onclick="loadUpdatedItems()">Find Missing Media</button>
+        <div class="scan-btn-group">
+          <button id="scanBtn" onclick="loadUpdatedItems()">⚡ Quick Scan</button>
+          <button id="libScanBtn" class="btn-refresh" onclick="scanEmbyServerLibrary()" title="Tell Emby Server to scan disk folders, then reload list">🗄️ Scan Emby</button>
+        </div>
       </div>
 
       <div class="toolbar">
@@ -82,9 +92,47 @@
         </div>
       </div>
 
+      <div class="batch-options-bar">
+        <div>
+          <label for="refreshMode">Refresh Mode</label>
+          <select id="refreshMode" onchange="savePreferences()">
+            <option value="full" selected>Full Refresh (Metadata + Images)</option>
+            <option value="missing_only">Missing Metadata &amp; Images Only</option>
+            <option value="images_only">Replace Images Only</option>
+            <option value="metadata_only">Replace Metadata Only</option>
+          </select>
+        </div>
+        <div>
+          <label for="concurrencySelect">Scan / Update Speed</label>
+          <select id="concurrencySelect" onchange="savePreferences()">
+            <option value="1">1x Safe (Sequential)</option>
+            <option value="4" selected>4x Fast (Parallel)</option>
+            <option value="8">8x Turbo (Parallel)</option>
+          </select>
+        </div>
+        <div class="checkbox-field">
+          <label class="checkbox-label">
+            <input type="checkbox" id="autoHideUpdated" onchange="savePreferences()" />
+            Auto-hide fixed items after update
+          </label>
+        </div>
+      </div>
+
       <div class="status-bar">
-        <div class="status" id="status">Enter your Emby Server URL and API Key, then click "Find Missing Media".</div>
-        <button id="autoAllBtn" class="btn-auto btn-sm" onclick="autoUpdateAllVisible()" style="display:none;">⚡ Auto Find &amp; Update All Visible</button>
+        <div class="status" id="status">Enter your Emby Server URL and API Key, then click "Quick Scan".</div>
+        <div class="batch-btn-group">
+          <button id="autoAllBtn" class="btn-auto btn-sm" onclick="autoUpdateAllVisible()" style="display:none;">⚡ Auto Find &amp; Update All Visible</button>
+          <button id="refreshAllBtn" class="btn-identify btn-sm" onclick="refreshAllVisible()" style="display:none;">🔄 Refresh All Visible</button>
+          <button id="rescanBtn" class="btn-refresh btn-sm" onclick="loadUpdatedItems()" style="display:none;">🔁 Re-Scan List</button>
+          <button id="stopBatchBtn" class="btn-stop btn-sm" onclick="stopBatch()" style="display:none;">⏹ Stop</button>
+        </div>
+      </div>
+
+      <div id="batchProgressWrap" class="progress-wrap" style="display:none;">
+        <div class="progress-bar">
+          <div id="batchProgressBar" class="progress-fill" style="width:0%;"></div>
+        </div>
+        <div id="batchProgressText" class="progress-text">0 / 0</div>
       </div>
     </div>
 
@@ -163,7 +211,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.3.1)</h2>
+        <h2>Project Index &amp; Version History (v1.4.0)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -173,10 +221,10 @@
           <tr><th>File</th><th>Purpose</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>index.html</code></td><td>Main web interface &amp; modals (v1.3.1)</td></tr>
-          <tr><td><code>styles.css</code></td><td>Dark theme layout, cards &amp; modal styles (v1.3.1)</td></tr>
-          <tr><td><code>script.js</code></td><td>Emby API, title/year parser, Identify &amp; Web Img logic (v1.3.1)</td></tr>
-          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) for IMDb/TVMaze/Wiki lookup &amp; image upload (v1.3.1)</td></tr>
+          <tr><td><code>index.html</code></td><td>Main web interface &amp; modals (v1.4.0)</td></tr>
+          <tr><td><code>styles.css</code></td><td>Dark theme layout, cards &amp; modal styles (v1.4.0)</td></tr>
+          <tr><td><code>script.js</code></td><td>Emby API, parallel batch engine, Refresh options &amp; Identify logic (v1.4.0)</td></tr>
+          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) with parallel lookup &amp; image upload (v1.4.0)</td></tr>
           <tr><td><code>start.bat</code></td><td>Windows launcher (clears port 8765, starts <code>server.py</code>, opens browser)</td></tr>
           <tr><td><code>upload.bat</code></td><td>GitHub uploader &amp; release tag helper for <code>Sohag-Dev12/emby-tit</code></td></tr>
           <tr><td><code>.github/workflows/release.yml</code></td><td>Auto-packages <code>emby-tit.zip</code> &amp; publishes GitHub Releases on updates</td></tr>
@@ -194,6 +242,8 @@
           <tr><th>Version</th><th>Highlights</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.4.0</strong></td><td>Added parallel Fast Batch Engine (1x/4x/8x), live progress bar + Stop button, Quick Scan, Scan Emby Library, Refresh Mode options (Full / Missing Only / Images Only / Metadata Only), and parallel backend lookup.</td></tr>
+          <tr><td><strong>v1.3.2</strong></td><td>Fixed scene/group tags (<code>AMZN</code>, <code>DUAL</code>, <code>DDP2.0</code>, <code>x264-1918</code>), added folder region hint (e.g. <code>Korean</code>), and Wikidata/IMDb scoring for generic titles like <em>Numbers</em>.</td></tr>
           <tr><td><strong>v1.3.1</strong></td><td>Added app/backend version tags, item index numbers (<code>#1</code>, <code>#2</code>, ...), and in-app Version &amp; Index modal.</td></tr>
           <tr><td><strong>v1.3.0</strong></td><td>Split <code>styles.css</code> &amp; <code>script.js</code>, fixed dot/year title cleaning (<code>Charlie.Chopra...2023.Hindi</code>), <code>and</code> ↔ <code>&amp;</code> retry, <code>/api/health</code>, auto port-8765 cleanup.</td></tr>
           <tr><td><strong>v1.2.0</strong></td><td>Added <code>server.py</code> multi-database lookup (IMDb/TVMaze/Wikipedia/Wikidata), Web Image Search &amp; Emby image upload (<code>Primary</code>/<code>Backdrop</code>), All Libraries default.</td></tr>
@@ -204,6 +254,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.3.1"></script>
+  <script src="script.js?v=1.4.0"></script>
 </body>
 </html>

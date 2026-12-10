@@ -1,6 +1,6 @@
 # emby-tit
 
-**Emby Missing TMDb & IMDb Finder (v1.3.1)**
+**Emby Missing TMDb & IMDb Finder (v1.4.0)**
 
 A lightweight local web tool and Python helper for **Emby Media Server** to find Movies and TV Series missing **The Movie Database (TMDb)**, **IMDb**, or poster metadata, automatically match and update all metadata/images across multiple databases, and upload posters directly from web image search or local files.
 
@@ -22,14 +22,20 @@ A lightweight local web tool and Python helper for **Emby Media Server** to find
 
 ## Features
 
-- **Missing Metadata & Poster Filtering:**
+- **Missing & Complete Metadata Filtering (All Options):**
+  - `All Items (Show Everything)`
   - `Missing Both (No TMDb & No IMDb)` *(default)*
   - `Missing Either (No TMDb or No IMDb)`
   - `Missing Metadata OR Missing Poster`
-  - `Missing Poster Image Only`
-  - `Missing TMDb Only` / `Missing IMDb Only` / `Has Both TMDb & IMDb`
+  - `Missing TMDb Only` / `Missing IMDb Only`
+  - `Has IMDb, Missing TMDb` / `Has TMDb, Missing IMDb`
+  - `Missing Poster Image Only` / `Missing Overview / Description`
+  - `Has Both TMDb & IMDb` / `Has TMDb (Any IMDb)` / `Has IMDb (Any TMDb)` / `Has Poster Image`
 - **All Libraries or Specific Library Target:** Scan all Movie & TV Series libraries at once, pick a library from the dropdown, or paste an Emby web URL (e.g. `http://localhost:8096/web/index.html#!/tv?serverId=...&parentId=3&tab=series`) to auto-fill Server URL, `ParentId`, and media type.
-- **Smart Title & Year Parsing:** Normalizes dot/underscore-separated filenames (e.g. `Charlie.Chopra.and.The.Mystery.Of.Solang.Valley.2023.Hindi`), extracts the release year (`2023`), strips language/quality tags, and retries Emby RemoteSearch with `and` ↔ `&` substitution.
+- **Quick Scan & Emby Server Library Scan:** Fast item scan (shows scan time) plus **Scan Emby** (`POST /emby/Library/Refresh` or library-scoped `POST /emby/Items/{ParentId}/Refresh`) and **Re-Scan List**.
+- **Parallel Batch Engine (1x / 4x / 8x) + Live Progress Bar:** Run **Auto Find & Update All Visible** or **Refresh All Visible** concurrently with a live progress bar, elapsed timer, **Stop** button, and optional **Auto-hide fixed items**.
+- **Refresh Mode Options:** Choose `Full Refresh (Metadata + Images)`, `Missing Metadata & Images Only`, `Replace Images Only`, or `Replace Metadata Only`.
+- **Smart Title & Year Parsing:** Normalizes dot/underscore-separated filenames (e.g. `Charlie.Chopra.and.The.Mystery.Of.Solang.Valley.2023.Hindi`, `Numbers S01 1080p AMZN WEBRip DUAL DDP2.0 x264-1918`), extracts the release year, detects folder region hints (`Korean`, `Bangla`, `Hindi`, etc.), and retries Emby RemoteSearch with `and` ↔ `&` substitution.
 - **Multi-Database Auto Match & Update:**
   - Checks Emby's built-in `RemoteSearch/Movie` & `RemoteSearch/Series` providers.
   - Falls back to `/api/lookup-metadata` (IMDb Suggest, TVMaze, Wikipedia, and Wikidata) for IMDb IDs, TMDb IDs, genres, year, overview, and posters.

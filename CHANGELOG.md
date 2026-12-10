@@ -2,6 +2,22 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.4.0] - 2026-12-11
+
+### Added
+- Added a **Parallel Fast Batch Engine** (`1x Safe`, `4x Fast`, `8x Turbo`) for **Auto Find & Update All Visible** and **Refresh All Visible**, complete with a live progress bar, success/failure counters, elapsed timer, and **Stop** button.
+- Added **Refresh Mode** selector (`Full Refresh`, `Missing Metadata & Images Only`, `Replace Images Only`, `Replace Metadata Only`) used by both single-item and batch operations.
+- Expanded **Metadata Filter** with all filter modes: `All Items (Show Everything)`, `Has IMDb, Missing TMDb`, `Has TMDb, Missing IMDb`, `Missing Overview / Description`, `Has TMDb (Any IMDb)`, `Has IMDb (Any TMDb)`, and `Has Poster Image` (persisted in `localStorage`).
+- Added **⚡ Quick Scan** (fast fields query with timing), **🗄️ Scan Emby** (`POST /emby/Library/Refresh` or `POST /emby/Items/{ParentId}/Refresh`), **🔁 Re-Scan List**, and **Auto-hide fixed items after update** toggle.
+- Parallelized IMDb Suggest, TVMaze, and Wikipedia/Wikidata calls inside `server.py` using `ThreadPoolExecutor` with a thread-safe `_CACHE_LOCK`.
+
+## [1.3.2] - 2026-12-11
+
+### Fixed
+- Fixed `parseTitleAndYear` in `script.js` so codec+release-group tags (like `x264-1918`) and streaming/audio tags (`AMZN`, `DUAL`, `DDP2.0`, `NF`, `DSNP`, `HS`, etc.) are stripped before 4-digit year detection—preventing `-1918` from being misread as release year `1918`.
+- Added folder region/language hint extraction (`extractRegionHint`, e.g., `Korean` from `G:\Korean TV Show\...`, `Bangla`, `Hindi`, `Japanese`, etc.) and passed `hint` to `/api/lookup-metadata`.
+- Upgraded Wikipedia/Wikidata candidate scoring and IMDb ID lookup in `server.py` so generic titles like `Numbers` match the exact regional show (`Numbers: Watchdogs in the Building Forest`, `tt26689977`, TMDb `215320`, 2023) instead of unrelated older movies.
+
 ## [1.3.1] - 2026-12-11
 
 ### Added

@@ -39,6 +39,21 @@ function savePreferences() {
   localStorage.setItem('emby_auto_hide', String(document.getElementById('autoHideUpdated').checked));
 }
 
+function toggleApiKeyVisibility() {
+  const input = document.getElementById('apiKey');
+  const btn = document.getElementById('toggleApiKeyBtn');
+  const showIcon = document.getElementById('eyeIconShow');
+  const hideIcon = document.getElementById('eyeIconHide');
+  const isHidden = input.type === 'password';
+
+  input.type = isHidden ? 'text' : 'password';
+  showIcon.style.display = isHidden ? 'none' : 'block';
+  hideIcon.style.display = isHidden ? 'block' : 'none';
+  btn.setAttribute('aria-pressed', String(isHidden));
+  btn.setAttribute('aria-label', isHidden ? 'Hide API Key' : 'Show API Key');
+  btn.title = isHidden ? 'Hide API Key' : 'Show API Key';
+}
+
 ['serverUrl', 'apiKey', 'parentIdInput'].forEach(id => {
   const el = document.getElementById(id);
   if (el) {

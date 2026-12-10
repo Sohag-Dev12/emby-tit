@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emby Missing TMDb &amp; IMDb Finder v1.3.1</title>
+  <link rel="stylesheet" href="styles.css?v=1.3.1" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Emby — Missing TMDb &amp; IMDb Finder</h1>
+        <p class="subtitle">Finds missing Movies &amp; TV Shows across all libraries, auto-updates metadata, and uploads posters from the web</p>
+      </div>
+      <div class="header-actions">
+        <span class="version-badge" id="appVersionBadge">v1.3.1</span>
+        <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
+        <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
+      </div>
+    </header>
+
+    <div id="backendBanner" class="backend-banner">
+      ⚠️ <strong>Helper backend (server.py) চালু নেই!</strong> পোর্ট 8765-এ পুরোনো সার্ভার চলছে অথবা সরাসরি ফাইল খোলা হয়েছে। সব ফিচার (IMDb/TMDb/Wikipedia লুকআপ এবং Web Image Search/Upload) চালু করতে পুরোনো CMD উইন্ডো বন্ধ করে আবার <code>start.bat</code> রান করুন।
+    </div>
+
+    <div class="card">
+      <div class="form-grid">
+        <div>
+          <label for="serverUrl">Emby Server URL</label>
+          <input id="serverUrl" type="text" placeholder="http://localhost:8096" />
+        </div>
+        <div>
+          <label for="apiKey">API Key</label>
+          <input id="apiKey" type="password" placeholder="Your Emby API Key" />
+        </div>
+        <div>
+          <label for="itemTypes">Media Type</label>
+          <select id="itemTypes">
+            <option value="Movie,Series" selected>Movies &amp; Series</option>
+            <option value="Movie">Movies Only</option>
+            <option value="Series">Series Only</option>
+          </select>
+        </div>
+        <div>
+          <label for="providerFilter">Metadata Filter</label>
+          <select id="providerFilter" onchange="onFilterReload()">
+            <option value="missing_both" selected>Missing Both (No TMDb &amp; No IMDb)</option>
+            <option value="missing_either">Missing Either (No TMDb or No IMDb)</option>
+            <option value="missing_any_or_img">Missing Metadata OR Missing Poster</option>
+            <option value="missing_image">Missing Poster Image Only</option>
+            <option value="missing_tmdb">Missing TMDb Only</option>
+            <option value="missing_imdb">Missing IMDb Only</option>
+            <option value="has_both">Has Both TMDb &amp; IMDb</option>
+          </select>
+        </div>
+        <button id="scanBtn" onclick="loadUpdatedItems()">Find Missing Media</button>
+      </div>
+
+      <div class="toolbar">
+        <div>
+          <label for="librarySelect">Library</label>
+          <select id="librarySelect" onchange="onLibraryChange()">
+            <option value="">All Libraries</option>
+          </select>
+        </div>
+        <div>
+          <label for="parentIdInput">Parent ID / Emby Library URL (optional)</label>
+          <input id="parentIdInput" type="text" placeholder="Empty = All Libraries (e.g. 3)" oninput="onParentIdInput()" />
+        </div>
+        <div>
+          <label for="searchInput">Search (Title, Year, TMDb, IMDb, Path)</label>
+          <input id="searchInput" type="text" placeholder="Filter loaded results..." oninput="renderFiltered()" />
+        </div>
+        <div>
+          <label for="sortOrder">Sort By</label>
+          <select id="sortOrder" onchange="renderFiltered()">
+            <option value="updated_desc" selected>Last Updated (Newest)</option>
+            <option value="name_asc">Title (A–Z)</option>
+            <option value="year_desc">Year (Newest)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <div class="status" id="status">Enter your Emby Server URL and API Key, then click "Find Missing Media".</div>
+        <button id="autoAllBtn" class="btn-auto btn-sm" onclick="autoUpdateAllVisible()" style="display:none;">⚡ Auto Find &amp; Update All Visible</button>
+      </div>
+    </div>
+
+    <div id="results" class="grid"></div>
+  </div>
+
+  <div id="identifyModal" class="modal-backdrop" onclick="if (event.target === this) closeIdentifyModal()">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="identifyTitle">Find &amp; Update Metadata</h2>
+        <button class="btn-sm btn-refresh" onclick="closeIdentifyModal()">✕ Close</button>
+      </div>
+      <div class="modal-grid">
+        <div>
+          <label for="idSearchName">Title</label>
+          <input id="idSearchName" type="text" placeholder="Show or Movie name" />
+        </div>
+        <div>
+          <label for="idSearchYear">Year</label>
+          <input id="idSearchYear" type="text" placeholder="e.g. 2024" />
+        </div>
+        <div>
+          <label for="idSearchTmdb">TMDb ID (optional)</label>
+          <input id="idSearchTmdb" type="text" placeholder="e.g. 123456" />
+        </div>
+        <div>
+          <label for="idSearchImdb">IMDb ID (optional)</label>
+          <input id="idSearchImdb" type="text" placeholder="e.g. tt1234567" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-sm btn-identify" onclick="runModalSearch()">🔍 Search Providers</button>
+        <button class="btn-sm btn-auto" onclick="forceApplyIdsFromModal()">⚡ Apply Entered TMDb/IMDb ID &amp; Update All</button>
+      </div>
+      <div class="status" id="identifyStatus">Search by title/year or enter a TMDb/IMDb ID directly.</div>
+      <div class="search-results" id="identifyResults" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <div id="imageModal" class="modal-backdrop" onclick="if (event.target === this) closeImageModal()">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="imageModalTitle">Web Image Search &amp; Upload to Emby</h2>
+        <button class="btn-sm btn-refresh" onclick="closeImageModal()">✕ Close</button>
+      </div>
+      <div class="modal-grid" style="grid-template-columns: 1fr auto;">
+        <div>
+          <label for="imgSearchQuery">Web / Google Image Search Query</label>
+          <input id="imgSearchQuery" type="text" placeholder="e.g. 36 Ghanta bangla web series poster" onkeydown="if (event.key === 'Enter') runWebImageSearch()" />
+        </div>
+        <div style="display:flex; align-items:end;">
+          <button class="btn-sm btn-img" onclick="runWebImageSearch()">🔎 Search Web Images</button>
+        </div>
+      </div>
+      <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">
+        <div>
+          <label for="directImgUrl">Or Paste Direct Image URL</label>
+          <input id="directImgUrl" type="text" placeholder="https://example.com/poster.jpg" />
+        </div>
+        <div style="display:flex; align-items:end;">
+          <button class="btn-sm btn-auto" onclick="uploadImageUrlToEmby(document.getElementById('directImgUrl').value, 'Primary')">⬆ Set Poster</button>
+        </div>
+        <div style="display:flex; align-items:end;">
+          <button class="btn-sm btn-refresh" onclick="uploadImageUrlToEmby(document.getElementById('directImgUrl').value, 'Backdrop')">⬆ Set Backdrop</button>
+        </div>
+      </div>
+      <div style="margin-bottom: 10px;">
+        <label for="localImgFile">Or Upload Local Image File from PC</label>
+        <input id="localImgFile" type="file" accept="image/*" onchange="uploadLocalFileToEmby(this)" />
+      </div>
+      <div class="status" id="imageModalStatus">Searching web images...</div>
+      <div class="img-grid" id="imageResultsGrid"></div>
+    </div>
+  </div>
+
+  <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Project Index &amp; Version History (v1.3.1)</h2>
+        <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
+      </div>
+      <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
+      <h3 style="margin:8px 0 4px; font-size:0.95rem; color:#e2e8f0;">Files Index</h3>
+      <table class="index-table">
+        <thead>
+          <tr><th>File</th><th>Purpose</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>index.html</code></td><td>Main web interface &amp; modals (v1.3.1)</td></tr>
+          <tr><td><code>styles.css</code></td><td>Dark theme layout, cards &amp; modal styles (v1.3.1)</td></tr>
+          <tr><td><code>script.js</code></td><td>Emby API, title/year parser, Identify &amp; Web Img logic (v1.3.1)</td></tr>
+          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) for IMDb/TVMaze/Wiki lookup &amp; image upload (v1.3.1)</td></tr>
+          <tr><td><code>start.bat</code></td><td>Windows launcher (clears port 8765, starts <code>server.py</code>, opens browser)</td></tr>
+          <tr><td><code>upload.bat</code></td><td>GitHub uploader &amp; release tag helper for <code>Sohag-Dev12/emby-tit</code></td></tr>
+          <tr><td><code>.github/workflows/release.yml</code></td><td>Auto-packages <code>emby-tit.zip</code> &amp; publishes GitHub Releases on updates</td></tr>
+          <tr><td><code>README.md</code></td><td>Setup guide &amp; feature overview</td></tr>
+          <tr><td><code>CHANGELOG.md</code></td><td>Full release history</td></tr>
+          <tr><td><a href="old/index.html" style="color:#38bdf8;"><code>old/index.html</code></a></td><td>Old versions index page</td></tr>
+          <tr><td><a href="old/indexv3.html" style="color:#38bdf8;"><code>old/indexv3.html</code></a></td><td>Archive v1.2.0 (Missing Finder + Web Image Upload)</td></tr>
+          <tr><td><a href="old/indexv2.html" style="color:#38bdf8;"><code>old/indexv2.html</code></a></td><td>Archive v1.1.0 (Missing Finder + Emby RemoteSearch)</td></tr>
+          <tr><td><a href="old/indexv1.html" style="color:#38bdf8;"><code>old/indexv1.html</code></a></td><td>Archive v1.0.0 (TMDb &amp; IMDb Updated Media Viewer)</td></tr>
+        </tbody>
+      </table>
+      <h3 style="margin:14px 0 4px; font-size:0.95rem; color:#e2e8f0;">Version History</h3>
+      <table class="index-table">
+        <thead>
+          <tr><th>Version</th><th>Highlights</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>v1.3.1</strong></td><td>Added app/backend version tags, item index numbers (<code>#1</code>, <code>#2</code>, ...), and in-app Version &amp; Index modal.</td></tr>
+          <tr><td><strong>v1.3.0</strong></td><td>Split <code>styles.css</code> &amp; <code>script.js</code>, fixed dot/year title cleaning (<code>Charlie.Chopra...2023.Hindi</code>), <code>and</code> ↔ <code>&amp;</code> retry, <code>/api/health</code>, auto port-8765 cleanup.</td></tr>
+          <tr><td><strong>v1.2.0</strong></td><td>Added <code>server.py</code> multi-database lookup (IMDb/TVMaze/Wikipedia/Wikidata), Web Image Search &amp; Emby image upload (<code>Primary</code>/<code>Backdrop</code>), All Libraries default.</td></tr>
+          <tr><td><strong>v1.1.0</strong></td><td>Switched to Missing-only filter (<code>HasTmdbId=false&amp;HasImdbId=false</code>), Auto Find &amp; Update, Identify modal, Open in Emby links.</td></tr>
+          <tr><td><strong>v1.0.0</strong></td><td>Initial Emby API viewer with library URL / <code>parentId</code> support and <code>start.bat</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="script.js?v=1.3.1"></script>
+</body>
+</html>

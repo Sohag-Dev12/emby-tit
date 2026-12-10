@@ -1,0 +1,52 @@
+# emby-tit
+
+**Emby Missing TMDb & IMDb Finder (v1.3.1)**
+
+A lightweight local web tool and Python helper for **Emby Media Server** to find Movies and TV Series missing **The Movie Database (TMDb)**, **IMDb**, or poster metadata, automatically match and update all metadata/images across multiple databases, and upload posters directly from web image search or local files.
+
+## Files
+
+- `index.html` — Web UI for scanning Emby libraries, filtering missing items, and opening Identify / Web Image modals.
+- `styles.css` — Application and modal styling.
+- `script.js` — Emby REST API integration, title/year parser (`parseTitleAndYear`), auto-matching, and UI logic.
+- `server.py` — Local Python 3 helper server (`127.0.0.1:8765`) providing metadata lookup, web image search, Emby image upload, and `BaseItemDto` updates.
+- `start.bat` — Windows launcher that clears any old listener on port `8765`, starts `server.py`, and opens the app in your browser.
+- `upload.bat` — Interactive GitHub uploader for `https://github.com/Sohag-Dev12/emby-tit.git`.
+- `.github/workflows/release.yml` — GitHub Actions workflow that automatically packages `emby-tit.zip` and publishes a GitHub Release on every push to `main` or `v*` tag.
+- `old/` — Archived earlier versions with an index page:
+  - `old/index.html` — Archive index linking all old versions.
+  - `old/indexv1.html` — v1.0.0 (TMDb & IMDb Updated Media Viewer).
+  - `old/indexv2.html` — v1.1.0 (Missing Metadata Finder + Emby RemoteSearch Auto-Update).
+  - `old/indexv3.html` — v1.2.0 (Missing Finder + Web Image Search & Upload).
+- `CHANGELOG.md` — Version history and update notes.
+
+## Features
+
+- **Missing Metadata & Poster Filtering:**
+  - `Missing Both (No TMDb & No IMDb)` *(default)*
+  - `Missing Either (No TMDb or No IMDb)`
+  - `Missing Metadata OR Missing Poster`
+  - `Missing Poster Image Only`
+  - `Missing TMDb Only` / `Missing IMDb Only` / `Has Both TMDb & IMDb`
+- **All Libraries or Specific Library Target:** Scan all Movie & TV Series libraries at once, pick a library from the dropdown, or paste an Emby web URL (e.g. `http://localhost:8096/web/index.html#!/tv?serverId=...&parentId=3&tab=series`) to auto-fill Server URL, `ParentId`, and media type.
+- **Smart Title & Year Parsing:** Normalizes dot/underscore-separated filenames (e.g. `Charlie.Chopra.and.The.Mystery.Of.Solang.Valley.2023.Hindi`), extracts the release year (`2023`), strips language/quality tags, and retries Emby RemoteSearch with `and` ↔ `&` substitution.
+- **Multi-Database Auto Match & Update:**
+  - Checks Emby's built-in `RemoteSearch/Movie` & `RemoteSearch/Series` providers.
+  - Falls back to `/api/lookup-metadata` (IMDb Suggest, TVMaze, Wikipedia, and Wikidata) for IMDb IDs, TMDb IDs, genres, year, overview, and posters.
+  - Applies matches via `POST /emby/Items/RemoteSearch/Apply/{Id}?ReplaceAllImages=true`, triggers `POST /emby/Items/{Id}/Refresh` (`FullRefresh`), and fills remaining empty fields (`Overview`, `ProductionYear`, `Genres`, `ProviderIds`) on the item DTO.
+- **Web Image Search & Upload (`Web Img`):**
+  - Automatically searches web posters and uploads one via `POST /emby/Items/{Id}/Images/Primary` when an item still lacks a poster.
+  - Includes a dedicated **Web Image Search & Upload** modal to search custom queries, paste a direct image URL, or upload a local image file as `Primary` poster or `Backdrop`.
+
+## Requirements
+
+- **Emby Server** (running locally or on your network) with an **API Key** (`Emby Dashboard -> Advanced -> Security -> API Keys`).
+- **Python 3** (standard library only — no `pip install` needed).
+
+## Quick Start
+
+1. Double-click `start.bat` (or run `py server.py` / `python server.py` and open `http://127.0.0.1:8765/index.html`).
+2. Enter your **Emby Server URL** (default: `http://localhost:8096`) and **API Key**.
+3. Leave **Parent ID** empty to scan all Movie & TV Series libraries, or select a specific library.
+4. Click **Find Missing Media**.
+5. Use **Auto Find & Update** on individual items, **Auto Find & Update All Visible** for batch updates, **Find / Identify** for manual search/direct ID entry, or **Web Img** to pick and upload a poster image.

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emby Missing Finder + Web Image Upload (v1.2.0)</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 1.45rem; color: #38bdf8; }
+    .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-pill { padding: 6px 12px; border-radius: 999px; background: #1e293b; border: 1px solid #475569; color: #93c5fd; text-decoration: none; font-size: 0.82rem; font-weight: 600; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 18px; }
+    .form-grid { display: grid; grid-template-columns: 1.2fr 1fr 0.9fr auto; gap: 12px; align-items: end; }
+    label { display: block; font-size: 0.8rem; color: #94a3b8; margin-bottom: 6px; }
+    input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    button { padding: 10px 16px; border: none; border-radius: 8px; background: #0284c7; color: #fff; font-weight: 600; cursor: pointer; }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 6px; }
+    .btn-img { background: #d97706; }
+    .status { margin-top: 10px; font-size: 0.9rem; color: #cbd5e1; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+    .item { display: flex; gap: 12px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+    .poster { width: 72px; height: 108px; object-fit: cover; border-radius: 6px; background: #0f172a; flex-shrink: 0; }
+    .info { min-width: 0; flex: 1; }
+    .title { font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; }
+    .meta { font-size: 0.78rem; color: #94a3b8; margin-bottom: 8px; }
+    .path { font-size: 0.74rem; color: #64748b; word-break: break-all; margin-bottom: 8px; }
+    .img-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .img-strip img { width: 48px; height: 68px; object-fit: cover; border-radius: 4px; cursor: pointer; border: 1px solid #475569; }
+    @media (max-width: 820px) { .form-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <h1>Emby — Missing Finder &amp; Web Image Upload (v1.2.0)</h1>
+      <div class="nav-links">
+        <a class="nav-pill" href="index.html">All Old Versions</a>
+        <a class="nav-pill" href="../index.html">Latest (v1.3.1)</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="form-grid">
+        <div>
+          <label for="serverUrl">Emby Server URL</label>
+          <input id="serverUrl" type="text" placeholder="http://localhost:8096" />
+        </div>
+        <div>
+          <label for="apiKey">API Key</label>
+          <input id="apiKey" type="password" placeholder="API Key" />
+        </div>
+        <div>
+          <label for="parentId">Parent ID</label>
+          <input id="parentId" type="text" placeholder="Empty = All Libraries" />
+        </div>
+        <button onclick="scanMissing()">Find Missing</button>
+      </div>
+      <div class="status" id="status">Archive v1.2.0: Inline Web Image search &amp; direct upload via server.py.</div>
+    </div>
+
+    <div id="results" class="grid"></div>
+  </div>
+
+  <script>
+    let currentUrl = '';
+    let currentKey = '';
+    document.getElementById('serverUrl').value = localStorage.getItem('emby_server_url') || 'http://localhost:8096';
+    document.getElementById('apiKey').value = localStorage.getItem('emby_api_key') || '';
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function scanMissing() {
+      currentUrl = document.getElementById('serverUrl').value.trim().replace(/\/+$/, '');
+      currentKey = document.getElementById('apiKey').value.trim();
+      const parentId = document.getElementById('parentId').value.trim();
+      const statusEl = document.getElementById('status');
+      const resultsEl = document.getElementById('results');
+      if (!currentUrl || !currentKey) {
+        statusEl.textContent = 'Enter Emby Server URL and API Key.';
+        return;
+      }
+      statusEl.textContent = 'Loading missing items...';
+      try {
+        const params = new URLSearchParams({
+          Recursive: 'true',
+          IncludeItemTypes: 'Movie,Series',
+          Fields: 'ProviderIds,Path,ProductionYear',
+          HasTmdbId: 'false',
+          HasImdbId: 'false',
+          api_key: currentKey
+        });
+        if (parentId) params.set('ParentId', parentId);
+        const res = await fetch(`${currentUrl}/emby/Items?${params.toString()}`);
+        const data = await res.json();
+        const items = data.Items || [];
+        statusEl.textContent = `Found ${items.length} missing item(s).`;
+        resultsEl.innerHTML = items.map(item => `
+          <div class="item">
+            <img class="poster" id="p-${esc(item.Id)}" src="${currentUrl}/emby/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxWidth=140&api_key=${encodeURIComponent(currentKey)}" onerror="this.style.visibility='hidden'" alt="" />
+            <div class="info">
+              <div class="title">${esc(item.Name)} (${esc(item.ProductionYear || 'N/A')})</div>
+              <div class="meta">${esc(item.Type)} • ID: ${esc(item.Id)}</div>
+              <div class="path">${esc(item.Path || '')}</div>
+              <button class="btn-sm btn-img" onclick="searchImgs('${esc(item.Id)}', '${encodeURIComponent(item.Name + ' poster')}')">🖼️ Search Web Images</button>
+              <div class="img-strip" id="imgs-${esc(item.Id)}"></div>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        statusEl.textContent = `Error: ${e.message}`;
+      }
+    }
+
+    async function searchImgs(itemId, encodedQ) {
+      const box = document.getElementById(`imgs-${itemId}`);
+      box.textContent = 'Searching...';
+      try {
+        const res = await fetch(`/api/search-images?q=${encodedQ}`);
+        const data = await res.json();
+        const imgs = (data.images || []).slice(0, 6);
+        box.innerHTML = imgs.map(i => `<img src="${esc(i.url)}" title="Click to upload as Primary poster" onclick="uploadImg('${esc(itemId)}', '${encodeURIComponent(i.url)}')" />`).join('') || 'No images found.';
+      } catch (e) {
+        box.textContent = `Error: ${e.message}`;
+      }
+    }
+
+    async function uploadImg(itemId, encodedUrl) {
+      const box = document.getElementById(`imgs-${itemId}`);
+      try {
+        const res = await fetch('/api/upload-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            serverUrl: currentUrl,
+            apiKey: currentKey,
+            itemId,
+            imageType: 'Primary',
+            imageUrl: decodeURIComponent(encodedUrl)
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const p = document.getElementById(`p-${itemId}`);
+        p.style.visibility = 'visible';
+        p.src = `${currentUrl}/emby/Items/${encodeURIComponent(itemId)}/Images/Primary?maxWidth=140&api_key=${encodeURIComponent(currentKey)}&t=${Date.now()}`;
+        box.textContent = 'Poster uploaded!';
+      } catch (e) {
+        box.textContent = `Upload failed: ${e.message}`;
+      }
+    }
+  </script>
+</body>
+</html>

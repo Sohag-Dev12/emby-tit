@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emby Missing TMDb &amp; IMDb Finder (v1.1.0)</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 1.45rem; color: #38bdf8; }
+    .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-pill { padding: 6px 12px; border-radius: 999px; background: #1e293b; border: 1px solid #475569; color: #93c5fd; text-decoration: none; font-size: 0.82rem; font-weight: 600; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 18px; }
+    .form-grid { display: grid; grid-template-columns: 1.2fr 1fr 0.9fr 1fr auto; gap: 12px; align-items: end; }
+    label { display: block; font-size: 0.8rem; color: #94a3b8; margin-bottom: 6px; }
+    input, select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    button { padding: 10px 16px; border: none; border-radius: 8px; background: #0284c7; color: #fff; font-weight: 600; cursor: pointer; }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 6px; }
+    .btn-auto { background: #059669; }
+    .status { margin-top: 10px; font-size: 0.9rem; color: #cbd5e1; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+    .item { display: flex; gap: 12px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+    .poster { width: 72px; height: 108px; object-fit: cover; border-radius: 6px; background: #0f172a; flex-shrink: 0; }
+    .info { min-width: 0; flex: 1; }
+    .title { font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; }
+    .meta { font-size: 0.78rem; color: #94a3b8; margin-bottom: 6px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.74rem; font-weight: 600; text-decoration: none; }
+    .missing { background: #7f1d1d; color: #fecaca; }
+    .emby-link { background: #1d4ed8; color: #dbeafe; }
+    .path { font-size: 0.74rem; color: #64748b; word-break: break-all; margin-bottom: 8px; }
+    @media (max-width: 820px) { .form-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <h1>Emby — Missing Metadata Finder (v1.1.0)</h1>
+      <div class="nav-links">
+        <a class="nav-pill" href="index.html">All Old Versions</a>
+        <a class="nav-pill" href="../index.html">Latest (v1.3.1)</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="form-grid">
+        <div>
+          <label for="serverUrl">Emby Server URL</label>
+          <input id="serverUrl" type="text" placeholder="http://localhost:8096" />
+        </div>
+        <div>
+          <label for="apiKey">API Key</label>
+          <input id="apiKey" type="password" placeholder="API Key" />
+        </div>
+        <div>
+          <label for="parentId">Parent ID</label>
+          <input id="parentId" type="text" placeholder="Empty = All" />
+        </div>
+        <div>
+          <label for="itemTypes">Media Type</label>
+          <select id="itemTypes">
+            <option value="Movie,Series" selected>Movies &amp; Series</option>
+            <option value="Movie">Movies</option>
+            <option value="Series">Series</option>
+          </select>
+        </div>
+        <button onclick="findMissing()">Find Missing</button>
+      </div>
+      <div class="status" id="status">Archive v1.1.0: Shows missing TMDb &amp; IMDb items with Emby RemoteSearch Auto-Update.</div>
+    </div>
+
+    <div id="results" class="grid"></div>
+  </div>
+
+  <script>
+    let items = [];
+    let currentUrl = '';
+    let currentKey = '';
+    document.getElementById('serverUrl').value = localStorage.getItem('emby_server_url') || 'http://localhost:8096';
+    document.getElementById('apiKey').value = localStorage.getItem('emby_api_key') || '';
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function findMissing() {
+      currentUrl = document.getElementById('serverUrl').value.trim().replace(/\/+$/, '');
+      currentKey = document.getElementById('apiKey').value.trim();
+      const parentId = document.getElementById('parentId').value.trim();
+      const itemTypes = document.getElementById('itemTypes').value;
+      const statusEl = document.getElementById('status');
+      const resultsEl = document.getElementById('results');
+
+      if (!currentUrl || !currentKey) {
+        statusEl.textContent = 'Enter Emby Server URL and API Key.';
+        return;
+      }
+
+      statusEl.textContent = 'Scanning Emby for missing items...';
+      try {
+        const params = new URLSearchParams({
+          Recursive: 'true',
+          IncludeItemTypes: itemTypes,
+          Fields: 'ProviderIds,Path,ProductionYear,DateLastSaved',
+          HasTmdbId: 'false',
+          HasImdbId: 'false',
+          api_key: currentKey
+        });
+        if (parentId) params.set('ParentId', parentId);
+
+        const res = await fetch(`${currentUrl}/emby/Items?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        items = (data.Items || []).filter(i => {
+          const p = i.ProviderIds || {};
+          return !(p.Tmdb || p.tmdb) && !(p.Imdb || p.imdb);
+        });
+        statusEl.textContent = `Found ${items.length} item(s) missing both TMDb & IMDb.`;
+        resultsEl.innerHTML = items.map(item => `
+          <div class="item">
+            <img class="poster" src="${currentUrl}/emby/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxWidth=140&api_key=${encodeURIComponent(currentKey)}" onerror="this.style.visibility='hidden'" alt="" />
+            <div class="info">
+              <div class="title">${esc(item.Name)} (${esc(item.ProductionYear || 'N/A')})</div>
+              <div class="meta">${esc(item.Type)} • ID: ${esc(item.Id)}</div>
+              <div class="badges">
+                <span class="badge missing">Missing TMDb</span>
+                <span class="badge missing">Missing IMDb</span>
+                <a class="badge emby-link" href="${currentUrl}/web/index.html#!/item?id=${encodeURIComponent(item.Id)}" target="_blank" rel="noopener">Open in Emby</a>
+              </div>
+              <div class="path">${esc(item.Path || '')}</div>
+              <button class="btn-sm btn-auto" onclick="autoIdentify('${esc(item.Id)}', this)">⚡ Emby Auto-Update</button>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        statusEl.textContent = `Error: ${e.message}`;
+      }
+    }
+
+    async function autoIdentify(itemId, btn) {
+      const item = items.find(x => x.Id === itemId);
+      if (!item) return;
+      btn.disabled = true;
+      btn.textContent = 'Searching...';
+      try {
+        const endpoint = item.Type === 'Movie' ? '/emby/Items/RemoteSearch/Movie' : '/emby/Items/RemoteSearch/Series';
+        const sRes = await fetch(`${currentUrl}${endpoint}?api_key=${encodeURIComponent(currentKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ SearchInfo: { Name: item.Name, ProductionYear: item.ProductionYear || undefined }, ItemId: item.Id })
+        });
+        const matches = await sRes.json();
+        if (!Array.isArray(matches) || !matches.length) {
+          btn.textContent = 'No match';
+          btn.disabled = false;
+          return;
+        }
+        await fetch(`${currentUrl}/emby/Items/RemoteSearch/Apply/${encodeURIComponent(item.Id)}?ReplaceAllImages=true&api_key=${encodeURIComponent(currentKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(matches[0])
+        });
+        await fetch(`${currentUrl}/emby/Items/${encodeURIComponent(item.Id)}/Refresh?Recursive=true&MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh&ReplaceAllMetadata=true&ReplaceAllImages=true&api_key=${encodeURIComponent(currentKey)}`, { method: 'POST' });
+        btn.textContent = 'Updated!';
+      } catch {
+        btn.textContent = 'Failed';
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>

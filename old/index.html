@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emby Tool — Old Versions Index</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    .container { max-width: 860px; margin: 0 auto; }
+    h1 { margin-top: 0; color: #38bdf8; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .title { font-weight: 700; font-size: 1.05rem; color: #f8fafc; }
+    .desc { font-size: 0.88rem; color: #94a3b8; margin-top: 4px; }
+    .btn { padding: 9px 16px; border-radius: 8px; background: #0284c7; color: #fff; text-decoration: none; font-weight: 600; font-size: 0.88rem; }
+    .btn.latest { background: #059669; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Emby Tool — Versions Index</h1>
+
+    <div class="card">
+      <div>
+        <div class="title">Latest Edition — v1.3.1 (Main App)</div>
+        <div class="desc">Full app with separated CSS/JS, multi-database lookup (Emby, IMDb, TVMaze, Wikipedia/Wikidata), smart title/year parser, Web Image Search &amp; Upload, and item index numbers.</div>
+      </div>
+      <a class="btn latest" href="../index.html">Open Latest (v1.3.1)</a>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="title">v1.2.0 — <code>old/indexv3.html</code></div>
+        <div class="desc">Missing TMDb/IMDb finder with inline web image search &amp; direct upload via <code>server.py</code>.</div>
+      </div>
+      <a class="btn" href="indexv3.html">Open indexv3.html</a>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="title">v1.1.0 — <code>old/indexv2.html</code></div>
+        <div class="desc">Missing TMDb/IMDb finder with Emby RemoteSearch Auto-Update &amp; Open in Emby links.</div>
+      </div>
+      <a class="btn" href="indexv2.html">Open indexv2.html</a>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="title">v1.0.0 — <code>old/indexv1.html</code></div>
+        <div class="desc">Original viewer showing items that already have TMDb &amp; IMDb updated in Emby.</div>
+      </div>
+      <a class="btn" href="indexv1.html">Open indexv1.html</a>
+    </div>
+  </div>
+</body>
+</html>

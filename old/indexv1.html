@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Emby TMDb &amp; IMDb Updated Media Viewer (v1.0.0)</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 1.45rem; color: #38bdf8; }
+    .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .nav-pill { padding: 6px 12px; border-radius: 999px; background: #1e293b; border: 1px solid #475569; color: #93c5fd; text-decoration: none; font-size: 0.82rem; font-weight: 600; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 20px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr 0.8fr auto; gap: 12px; align-items: end; }
+    label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 6px; }
+    input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    button { padding: 10px 18px; border: none; border-radius: 8px; background: #0284c7; color: #fff; font-weight: 600; cursor: pointer; }
+    button:hover { background: #0369a1; }
+    .status { margin-top: 10px; font-size: 0.9rem; color: #cbd5e1; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .item { display: flex; gap: 12px; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
+    .poster { width: 72px; height: 108px; object-fit: cover; border-radius: 6px; background: #0f172a; flex-shrink: 0; }
+    .info { min-width: 0; flex: 1; }
+    .title { font-weight: 600; font-size: 0.98rem; margin-bottom: 4px; word-break: break-word; }
+    .meta { font-size: 0.8rem; color: #94a3b8; margin-bottom: 8px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; text-decoration: none; }
+    .tmdb { background: #065f46; color: #a7f3d0; }
+    .imdb { background: #92400e; color: #fde68a; }
+    .path { font-size: 0.75rem; color: #64748b; word-break: break-all; }
+    @media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <h1>Emby — TMDb &amp; IMDb Updated Items (v1.0.0)</h1>
+      <div class="nav-links">
+        <a class="nav-pill" href="index.html">All Old Versions</a>
+        <a class="nav-pill" href="../index.html">Latest (v1.3.1)</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="form-grid">
+        <div>
+          <label for="serverUrl">Emby Server URL</label>
+          <input id="serverUrl" type="text" placeholder="http://localhost:8096" />
+        </div>
+        <div>
+          <label for="apiKey">API Key</label>
+          <input id="apiKey" type="password" placeholder="Your Emby API Key" />
+        </div>
+        <div>
+          <label for="parentId">Parent ID (optional)</label>
+          <input id="parentId" type="text" placeholder="e.g. 3 or empty" />
+        </div>
+        <button onclick="loadUpdatedItems()">Load Updated Media</button>
+      </div>
+      <div class="status" id="status">Archive v1.0.0: Shows items that already have both TMDb &amp; IMDb updated.</div>
+    </div>
+
+    <div id="results" class="grid"></div>
+  </div>
+
+  <script>
+    document.getElementById('serverUrl').value = localStorage.getItem('emby_server_url') || 'http://localhost:8096';
+    document.getElementById('apiKey').value = localStorage.getItem('emby_api_key') || '';
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    async function loadUpdatedItems() {
+      const serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/+$/, '');
+      const apiKey = document.getElementById('apiKey').value.trim();
+      const parentId = document.getElementById('parentId').value.trim();
+      const statusEl = document.getElementById('status');
+      const resultsEl = document.getElementById('results');
+
+      if (!serverUrl || !apiKey) {
+        statusEl.textContent = 'Please enter Emby Server URL and API Key.';
+        return;
+      }
+
+      localStorage.setItem('emby_server_url', serverUrl);
+      localStorage.setItem('emby_api_key', apiKey);
+      statusEl.textContent = 'Loading from Emby API...';
+      resultsEl.innerHTML = '';
+
+      try {
+        const params = new URLSearchParams({
+          Recursive: 'true',
+          IncludeItemTypes: 'Movie,Series',
+          Fields: 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating',
+          HasTmdbId: 'true',
+          HasImdbId: 'true',
+          SortBy: 'DateLastSaved',
+          SortOrder: 'Descending',
+          api_key: apiKey
+        });
+        if (parentId) params.set('ParentId', parentId);
+
+        const res = await fetch(`${serverUrl}/emby/Items?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const items = (data.Items || []).filter(item => {
+          const p = item.ProviderIds || {};
+          return Boolean((p.Tmdb || p.tmdb) && (p.Imdb || p.imdb));
+        });
+
+        statusEl.textContent = `Found ${items.length} item(s) with TMDb & IMDb updated.`;
+        resultsEl.innerHTML = items.map(item => {
+          const p = item.ProviderIds || {};
+          const tmdbId = p.Tmdb || p.tmdb;
+          const imdbId = p.Imdb || p.imdb;
+          const tmdbType = item.Type === 'Series' ? 'tv' : 'movie';
+          const updatedAt = item.DateLastSaved ? new Date(item.DateLastSaved).toLocaleString() : 'N/A';
+          const posterUrl = `${serverUrl}/emby/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxWidth=150&api_key=${encodeURIComponent(apiKey)}`;
+          return `
+            <div class="item">
+              <img class="poster" src="${posterUrl}" alt="" onerror="this.style.visibility='hidden'" />
+              <div class="info">
+                <div class="title">${escapeHtml(item.Name)} (${escapeHtml(item.ProductionYear || 'N/A')})</div>
+                <div class="meta">${escapeHtml(item.Type)} • Updated: ${escapeHtml(updatedAt)}</div>
+                <div class="badges">
+                  <a class="badge tmdb" href="https://www.themoviedb.org/${tmdbType}/${encodeURIComponent(tmdbId)}" target="_blank" rel="noopener">TMDb: ${escapeHtml(tmdbId)}</a>
+                  <a class="badge imdb" href="https://www.imdb.com/title/${encodeURIComponent(imdbId)}/" target="_blank" rel="noopener">IMDb: ${escapeHtml(imdbId)}</a>
+                </div>
+                <div class="path">${escapeHtml(item.Path || '')}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        statusEl.textContent = `Error: ${err.message}`;
+      }
+    }
+  </script>
+</body>
+</html>

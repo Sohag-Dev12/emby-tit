@@ -2,6 +2,10 @@
 
 **Emby Missing TMDb & IMDb Finder (v1.4.0)**
 
+- **Download Latest Release (ZIP):** https://github.com/Sohag-Dev12/emby-tit/releases/latest/download/emby-tit.zip
+- **Releases Page:** https://github.com/Sohag-Dev12/emby-tit/releases
+- **Live Web App (GitHub Pages):** https://sohag-dev12.github.io/emby-tit/ *(enable GitHub Pages -> Source: GitHub Actions in Repo Settings; local Python helper `start.bat` is required for IMDb/Wikipedia lookup & web image upload)*
+
 A lightweight local web tool and Python helper for **Emby Media Server** to find Movies and TV Series missing **The Movie Database (TMDb)**, **IMDb**, or poster metadata, automatically match and update all metadata/images across multiple databases, and upload posters directly from web image search or local files.
 
 ## Files
@@ -13,6 +17,7 @@ A lightweight local web tool and Python helper for **Emby Media Server** to find
 - `start.bat` — Windows launcher that clears any old listener on port `8765`, starts `server.py`, and opens the app in your browser.
 - `upload.bat` — Interactive GitHub uploader for `https://github.com/Sohag-Dev12/emby-tit.git`.
 - `.github/workflows/release.yml` — GitHub Actions workflow that automatically packages `emby-tit.zip` and publishes a GitHub Release on every push to `main` or `v*` tag.
+- `.github/workflows/pages.yml` — GitHub Actions workflow that deploys the static web app (`index.html`, `styles.css`, `script.js`, `old/`) to GitHub Pages on push to `main`.
 - `old/` — Archived earlier versions with an index page:
   - `old/index.html` — Archive index linking all old versions.
   - `old/indexv1.html` — v1.0.0 (TMDb & IMDb Updated Media Viewer).

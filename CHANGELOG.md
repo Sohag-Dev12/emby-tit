@@ -10,6 +10,7 @@ All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in thi
 - Expanded **Metadata Filter** with all filter modes: `All Items (Show Everything)`, `Has IMDb, Missing TMDb`, `Has TMDb, Missing IMDb`, `Missing Overview / Description`, `Has TMDb (Any IMDb)`, `Has IMDb (Any TMDb)`, and `Has Poster Image` (persisted in `localStorage`).
 - Added **⚡ Quick Scan** (fast fields query with timing), **🗄️ Scan Emby** (`POST /emby/Library/Refresh` or `POST /emby/Items/{ParentId}/Refresh`), **🔁 Re-Scan List**, and **Auto-hide fixed items after update** toggle.
 - Parallelized IMDb Suggest, TVMaze, and Wikipedia/Wikidata calls inside `server.py` using `ThreadPoolExecutor` with a thread-safe `_CACHE_LOCK`.
+- Added `.github/workflows/pages.yml` for GitHub Pages deployment alongside `.github/workflows/release.yml` ZIP build & release publishing.
 
 ## [1.3.2] - 2026-12-11
 

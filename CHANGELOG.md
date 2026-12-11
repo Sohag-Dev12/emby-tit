@@ -2,6 +2,13 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.6.2] - 2026-12-11
+
+### Fixed
+- **Case-Insensitive `ProviderIds` (`script.js`, `server.py`):** Emby 4.10.3.0 returns `'IMDB'` (uppercase) on many items (e.g. `Rehana Maryam Noor`, `Sinpaat`, `Unoloukik`); added `getProviderValue()` and case-insensitive checks in `updateItemInfoHybrid`, `pickBestSearchMatch`, and `/api/update-item-info` so existing IMDb/TMDb/TVDb IDs are never misreported as `Missing IMDb`.
+- **Emby 4.10 `DateCreated` Sorting:** Changed `/emby/Items` `SortBy` to `DateCreated,SortName` (`DateLastSaved` returns `null` on Emby 4.10 list queries).
+- **Tighter Match & Title Cleaning (`server.py`, `script.js`):** Updated `has_title_overlap()` threshold for multi-word titles, enforced ±2 year check on TMDb web-bridge matches (prevents `Alif Layla 100% Halal (2025)` from matching `100% Halal (2020)`), and stripped `- S1 E5` / `II ...` / `concert|review|episode` headline noise in `extract_clean_original_title()` & `cleanOriginalTitleFromWeb()`.
+
 ## [1.6.1] - 2026-12-11
 
 ### Added

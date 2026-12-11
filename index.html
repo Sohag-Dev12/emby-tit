@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.6.1)</title>
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.6.2)</title>
   <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, TheTVDB, or poster metadata. Auto-identify across IMDb, TMDb, TheTVDB, and Google/Web Search fallback, run parallel batch updates, and upload posters directly." />
   <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
   <meta name="author" content="Sohag-Dev12" />
@@ -29,7 +29,7 @@
     "name": "emby-tit — Emby Missing TMDb & IMDb Finder",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, Linux, macOS, Web",
-    "softwareVersion": "1.6.1",
+    "softwareVersion": "1.6.2",
     "url": "https://sohag-dev12.github.io/emby-tit/",
     "codeRepository": "https://github.com/Sohag-Dev12/emby-tit",
     "author": {
@@ -45,7 +45,7 @@
   }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=1.6.1" />
+  <link rel="stylesheet" href="styles.css?v=1.6.2" />
 </head>
 <body>
   <div class="container">
@@ -56,7 +56,7 @@
       </div>
       <div class="header-actions">
         <span class="version-badge" id="modeBadge">Checking Mode...</span>
-        <span class="version-badge" id="appVersionBadge">v1.6.1</span>
+        <span class="version-badge" id="appVersionBadge">v1.6.2</span>
         <a class="btn-sm btn-refresh" href="global/index.html" style="text-decoration:none; color:#fff;">🌐 Global</a>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
@@ -310,7 +310,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.6.1)</h2>
+        <h2>Project Index &amp; Version History (v1.6.2)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -345,6 +345,7 @@
           <tr><th>Version</th><th>Highlights</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.6.2</strong></td><td>Fixed Emby 4.10 uppercase <code>ProviderIds</code> bug (<code>IMDB</code>/<code>TMDB</code>/<code>TVDB</code> now matched case-insensitively across filters, badges &amp; updates), switched API sort to <code>DateCreated,SortName</code> (since Emby 4.10 returns <code>DateLastSaved: null</code>), tightened title-word overlap &amp; TMDb web-bridge year check, and filtered episode/concert headline noise in Stage 2 original title extraction.</td></tr>
           <tr><td><strong>v1.6.1</strong></td><td>Added <strong>🔄 Refresh &amp; Scan</strong> button (runs selected Refresh Mode on Emby library + reloads list) and <strong>🎯 Filter Missing Only</strong> quick switch, prevented <code>All TV &amp; Movies</code> from returning complete items when left on <code>All Items</code>, fixed <code>Saved: N/A</code> date fallback (<code>DateLastSaved || DateCreated</code>), and tightened <code>isMessyTitle</code> against abbreviations like <code>Mr.</code> / <code>Dr.</code>.</td></tr>
           <tr><td><strong>v1.6.0</strong></td><td>Expanded <strong>Web Image Search</strong> modal with live quick-open links for <strong>Google Images</strong>, <strong>Bing Images</strong>, <strong>DuckDuckGo</strong>, <strong>Yandex Images</strong>, <strong>IMDb</strong>, <strong>TMDb</strong>, and <strong>TheTVDB</strong>, multi-query image aggregation (including TheTVDB banners &amp; IMDb queries), and faster 1-by-1 upload.</td></tr>
           <tr><td><strong>v1.5.9</strong></td><td>Fixed <strong>Refresh Mode</strong> across Emby <code>/Refresh</code>, <code>Auto Find &amp; Update</code>, and <code>Refresh</code> buttons: corrected <code>missing_only</code> to use <code>FullRefresh</code> without overwrite, added <code>None</code> on skipped sides for Images Only / Metadata Only, added <code>Scan for New &amp; Updated Files Only</code>, added <code>/api/emby-refresh</code> &amp; <code>forceReplace</code> backend support, and added post-refresh polling + missing-poster web fallback.</td></tr>
@@ -368,6 +369,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.6.1"></script>
+  <script src="script.js?v=1.6.2"></script>
 </body>
 </html>

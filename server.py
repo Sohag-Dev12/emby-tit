@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.6.1 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.6.2 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -353,7 +353,7 @@ def has_title_overlap(query_name, candidate_title):
     matches = sum(1 for w in q_words if w in c_words)
     if len(q_words) <= 2:
         return matches == len(q_words)
-    return matches >= max(2, (len(q_words) + 1) // 2)
+    return matches >= max(2, (len(q_words) * 2 + 2) // 3)
 
 
 def split_dual_titles(name):
@@ -450,10 +450,13 @@ def extract_clean_original_title(raw_title, target_name=""):
     # Strip common site prefixes/brackets
     t = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", t)
     t = re.sub(r"^\s*(?:watch|stream|new poster(?: added)? for|teasers?(?: released)? for)\s+", "", t, flags=re.I)
+    t = re.sub(r"\s*\.\.\.\s*$", "", t)
+    t = re.sub(r"\s*[-—|]\s*(?:S\d+\s*E\d+|Season\s*\d+|Episode\s*\d+|Watch\s+TV\s+Series).*$", "", t, flags=re.I)
     # Strip trailing site names, parenthetical media tags, and subtitles after pipes/colons/dashes
     t = re.sub(r"\s*[-—|]\s*(?:IMDb|Wikipedia|The Movie Database|TMDB|TheTVDB|Airtel Xstream.*|YouTube|KORB|HanCinema|Hoichoi|Chorki|Bongo|Klikk.*)$", "", t, flags=re.I)
     t = re.sub(r"\s*\((?:TV Series|TV Mini Series|Movie|Film|Bangla|Hindi|Korean|Web Series)[^)]*\)\s*$", "", t, flags=re.I)
-    t = re.split(r"\s+[|—]\s+", t)[0].strip()
+    t = re.split(r"\s+[|—]\s+", t)[0]
+    t = re.sub(r"\s+II\s+.*$", "", t, flags=re.I).strip()
     if ":" in t and target_name and len(t) > len(target_name) + 18:
         left = t.split(":", 1)[0].strip()
         if has_title_overlap(target_name, left):
@@ -463,8 +466,11 @@ def extract_clean_original_title(raw_title, target_name=""):
     t = t.strip(" '\"“”‘’-|:")
     if len(t) < 2 or len(t) > 90:
         return ""
-    if target_name and not has_title_overlap(target_name, t):
-        return ""
+    if target_name:
+        if re.search(r"\b(?:concert|news|review|trailer|teaser|episode|explained|release date|joy bangla|live)\b", t, re.I) and not re.search(r"\b(?:concert|news|review|trailer|teaser|episode|explained|release date|joy bangla|live)\b", target_name, re.I):
+            return ""
+        if not has_title_overlap(target_name, t):
+            return ""
     return t
 
 
@@ -516,13 +522,16 @@ def search_web_db_links(name, year="", media_type="Series", hint=""):
         if m_tmdb and has_title_overlap(name, title_txt):
             clean_t = extract_clean_original_title(title_txt, name)
             ym = re.search(r"\b((?:19|20)\d{2})\b", title_txt)
+            found_y = int(ym.group(1)) if ym else None
+            if year and found_y and abs(found_y - int(year)) > 2:
+                continue
             return {
                 "source": "TMDb (Web Index)",
                 "imdb_id": "",
                 "tmdb_id": m_tmdb.group(2),
                 "tvdb_id": "",
                 "title": clean_t or name,
-                "year": int(ym.group(1)) if ym else None,
+                "year": found_y,
                 "poster_url": r.get("url") or "",
             }
     return None
@@ -1116,9 +1125,13 @@ class AppHandler(SimpleHTTPRequestHandler):
 
                 existing_pids = item_dto.get("ProviderIds") or {}
                 for k, v in provider_ids.items():
-                    if v and (force_replace or not existing_pids.get(k)):
-                        if existing_pids.get(k) != str(v):
-                            existing_pids[k] = str(v)
+                    if not v:
+                        continue
+                    existing_key = next((ek for ek in existing_pids if ek.lower() == k.lower()), None)
+                    if force_replace or not existing_key or not existing_pids.get(existing_key):
+                        write_key = existing_key or k
+                        if existing_pids.get(write_key) != str(v):
+                            existing_pids[write_key] = str(v)
                             changed = True
                 item_dto["ProviderIds"] = existing_pids
 

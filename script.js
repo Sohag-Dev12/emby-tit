@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.6.1) */
-const APP_VERSION = '1.6.1';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.6.2) */
+const APP_VERSION = '1.6.2';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -237,12 +237,20 @@ function escapeHtml(str) {
   }[s]));
 }
 
+function getProviderValue(pids, targetKey) {
+  const lower = targetKey.toLowerCase();
+  for (const [k, v] of Object.entries(pids || {})) {
+    if (k.toLowerCase() === lower && v) return String(v);
+  }
+  return '';
+}
+
 function getProviders(item) {
   const p = item.ProviderIds || {};
   return {
-    tmdb: p.Tmdb || p.tmdb || '',
-    imdb: p.Imdb || p.imdb || '',
-    tvdb: p.Tvdb || p.tvdb || ''
+    tmdb: getProviderValue(p, 'tmdb'),
+    imdb: getProviderValue(p, 'imdb'),
+    tvdb: getProviderValue(p, 'tvdb')
   };
 }
 
@@ -609,9 +617,14 @@ async function updateItemInfoHybrid(itemId, { name = '', overview = '', year = n
   }
   const pids = dto.ProviderIds || {};
   for (const [k, v] of Object.entries(providerIds || {})) {
-    if (v && (forceReplace || !pids[k]) && pids[k] !== String(v)) {
-      pids[k] = String(v);
-      changed = true;
+    if (!v) continue;
+    const existingKey = Object.keys(pids).find(ek => ek.toLowerCase() === k.toLowerCase());
+    if (forceReplace || !existingKey || !pids[existingKey]) {
+      const writeKey = existingKey || k;
+      if (pids[writeKey] !== String(v)) {
+        pids[writeKey] = String(v);
+        changed = true;
+      }
     }
   }
   dto.ProviderIds = pids;
@@ -869,7 +882,7 @@ async function loadUpdatedItems() {
       Recursive: 'true',
       IncludeItemTypes: itemTypes,
       Fields: fieldsList,
-      SortBy: 'DateLastSaved',
+      SortBy: 'DateCreated,SortName',
       SortOrder: 'Descending'
     });
 
@@ -1262,9 +1275,9 @@ function pickBestSearchMatch(results, cleanName, year) {
   const targetName = cleanName.toLowerCase().replace(/\band\b/g, '&');
   const scored = results.map(r => {
     const p = r.ProviderIds || {};
-    const hasTmdb = Boolean(p.Tmdb || p.tmdb);
-    const hasImdb = Boolean(p.Imdb || p.imdb);
-    const hasTvdb = Boolean(p.Tvdb || p.tvdb);
+    const hasTmdb = Boolean(getProviderValue(p, 'tmdb'));
+    const hasImdb = Boolean(getProviderValue(p, 'imdb'));
+    const hasTvdb = Boolean(getProviderValue(p, 'tvdb'));
     const rName = (r.Name || '').toLowerCase().replace(/\band\b/g, '&');
     let score = 0;
     if (hasTmdb) score += 4;
@@ -1476,15 +1489,21 @@ function cleanOriginalTitleFromWeb(rawText, fallbackName = '') {
   if (!t) return fallbackName;
   t = t.replace(/^\s*(?:\[[^\]]+\]\s*)+/g, '');
   t = t.replace(/^\s*(?:watch|stream|new poster(?: added)? for|teasers?(?: released)? for)\s+/i, '');
+  t = t.replace(/\s*\.\.\.\s*$/, '');
+  t = t.replace(/\s*[-—|]\s*(?:S\d+\s*E\d+|Season\s*\d+|Episode\s*\d+|Watch\s+TV\s+Series).*$/i, '');
   t = t.replace(/\s*[-—|]\s*(?:IMDb|Wikipedia|The Movie Database|TMDB|TheTVDB|Airtel Xstream.*|YouTube|KORB|HanCinema|Hoichoi|Chorki|Bongo|Klikk.*)$/i, '');
   t = t.replace(/\s*\((?:TV Series|TV Mini Series|Movie|Film|Bangla|Hindi|Korean|Web Series)[^)]*\)\s*$/i, '');
-  t = t.split(/\s+[|—]\s+/)[0].trim();
+  t = t.split(/\s+[|—]\s+/)[0].replace(/\s+II\s+.*$/i, '').trim();
   t = t.replace(/\s*\((?:19|20)\d{2}(?:\s*[–-]\s*(?:(?:19|20)\d{2})?)?\)\s*$/, '').trim();
   t = t.replace(/\s+(?:Full Web Series|Bangla Web Series|Web Series|Korean Drama|K-Drama|Hindi Dubbed|TV Show)\s*$/i, '').trim();
   t = t.replace(/^['"“”‘’\-|:]+|['"“”‘’\-|:]+$/g, '').trim();
   if (!t || t.length < 2 || t.length > 90) return fallbackName;
   if (fallbackName) {
-    const fWords = fallbackName.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+    const fLow = fallbackName.toLowerCase();
+    if (/\b(?:concert|news|review|trailer|teaser|episode|explained|release date|joy bangla|live)\b/i.test(t) && !/\b(?:concert|news|review|trailer|teaser|episode|explained|release date|joy bangla|live)\b/i.test(fLow)) {
+      return fallbackName;
+    }
+    const fWords = fLow.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
     const tLow = t.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
     const matched = fWords.filter(w => tLow.includes(w)).length;
     if (fWords.length && matched < Math.min(fWords.length, 2)) return fallbackName;

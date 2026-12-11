@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.7) */
-const APP_VERSION = '1.5.7';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.8) */
+const APP_VERSION = '1.5.8';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -219,7 +219,8 @@ function getProviders(item) {
   const p = item.ProviderIds || {};
   return {
     tmdb: p.Tmdb || p.tmdb || '',
-    imdb: p.Imdb || p.imdb || ''
+    imdb: p.Imdb || p.imdb || '',
+    tvdb: p.Tvdb || p.tvdb || ''
   };
 }
 
@@ -341,6 +342,75 @@ async function localApiJson(path, options = {}) {
   return data;
 }
 
+async function searchTheTvdbBrowser(name, year = '', mediaType = 'Series', hint = '') {
+  const cleanQ = (name || '').trim();
+  if (!cleanQ) return null;
+  try {
+    const res = await fetch('https://api4.thetvdb.com/web/search/queries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requests: [{ indexName: 'TVDB', params: { query: cleanQ, hitsPerPage: 12 } }] })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hits = (data && data.results && data.results[0] && data.results[0].hits) || [];
+    const targetL = cleanQ.toLowerCase();
+    const targetType = mediaType === 'Movie' ? 'movie' : 'series';
+    let best = null;
+    let bestScore = -99;
+    for (const h of hits) {
+      const kind = (h.type || h.primary_type || '').toLowerCase();
+      if (kind && kind !== 'series' && kind !== 'movie') continue;
+      const eng = (h.translations && h.translations.eng) || '';
+      const rawName = h.name || '';
+      const title = eng || rawName;
+      if (!title) continue;
+      const tL = title.toLowerCase();
+      const rL = rawName.toLowerCase();
+      let s = 0;
+      if (tL === targetL || rL === targetL) s += 14;
+      else if (tL.startsWith(`${targetL} `) || tL.startsWith(`${targetL}:`)) s += 9;
+      else if (tL.includes(targetL)) s += 4;
+      else continue;
+      const yStr = String(h.year || h.release_year || (h.first_air_date || '').slice(0, 4) || '');
+      const yVal = /^\d{4}$/.test(yStr) ? Number(yStr) : null;
+      if (year && yVal) {
+        if (Number(year) === yVal) s += 5;
+        else if (Math.abs(Number(year) - yVal) >= 4) s -= 6;
+      }
+      if (kind === targetType) s += 4;
+      else if (kind) s -= 3;
+      if (hint && hint.toLowerCase() === 'korean' && (h.country || '').toLowerCase() === 'kor') s += 4;
+      if (s > bestScore) {
+        bestScore = s;
+        best = { h, title, yVal };
+      }
+    }
+    if (!best || bestScore < 4) return null;
+    const h = best.h;
+    let imdbId = '';
+    let tmdbId = '';
+    for (const rid of (h.remote_ids || [])) {
+      const src = (rid.sourceName || '').toLowerCase();
+      const val = String(rid.id || '').trim();
+      if (src.includes('imdb') && val.startsWith('tt') && !imdbId) imdbId = val;
+      if (src.includes('themoviedb') && /^\d+$/.test(val) && !tmdbId) tmdbId = val;
+    }
+    const poster = (h.poster || h.image_url || h.image || '').trim();
+    return {
+      title: best.title,
+      year: best.yVal,
+      overview: (h.overview || '').trim(),
+      tvdb_id: String(h.id || h.tvdb_id || ''),
+      imdb_id: imdbId,
+      tmdb_id: tmdbId,
+      poster_url: /\/missing\//i.test(poster) ? '' : poster
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint = '') {
   const wikiQueries = [];
   if (hint) wikiQueries.push(`${name} ${hint}`.trim());
@@ -376,6 +446,7 @@ async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint 
         const qid = (top.pageprops && top.pageprops.wikibase_item) || '';
         let imdbId = '';
         let tmdbId = '';
+        let tvdbId = '';
         if (qid) {
           try {
             const wdRes = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qid)}&props=claims&format=json&origin=*`);
@@ -386,6 +457,10 @@ async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint 
             const altProp = mediaType === 'Movie' ? 'P4983' : 'P4947';
             if (claims[tmdbProp] && claims[tmdbProp][0]) tmdbId = String(claims[tmdbProp][0].mainsnak.datavalue.value);
             else if (claims[altProp] && claims[altProp][0]) tmdbId = String(claims[altProp][0].mainsnak.datavalue.value);
+            const tvdbProp = mediaType === 'Movie' ? 'P12196' : 'P4835';
+            const tvdbAlt = mediaType === 'Movie' ? 'P4835' : 'P12196';
+            if (claims[tvdbProp] && claims[tvdbProp][0]) tvdbId = String(claims[tvdbProp][0].mainsnak.datavalue.value);
+            else if (claims[tvdbAlt] && claims[tvdbAlt][0]) tvdbId = String(claims[tvdbAlt][0].mainsnak.datavalue.value);
           } catch {}
         }
         const ym = (top.extract || '').slice(0, 250).match(/\b((?:19|20)\d{2})\b/);
@@ -395,6 +470,7 @@ async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint 
           year: ym ? Number(ym[1]) : null,
           imdb_id: imdbId,
           tmdb_id: tmdbId,
+          tvdb_id: tvdbId,
           poster_url: (top.thumbnail && top.thumbnail.source) || ''
         };
       } catch {}
@@ -418,6 +494,7 @@ async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint 
           return {
             title: show.name || '',
             imdb_id: ext.imdb || '',
+            tvdb_id: ext.thetvdb ? String(ext.thetvdb) : '',
             overview: String(show.summary || '').replace(/<[^>]+>/g, '').trim(),
             year: /^\d{4}/.test(prem) ? Number(prem.slice(0, 4)) : null,
             genres: show.genres || [],
@@ -429,18 +506,26 @@ async function globalLookupMetadata(name, year = '', mediaType = 'Series', hint 
     return null;
   };
 
-  const [wiki, tv] = await Promise.all([fetchWiki(), fetchTvMaze()]);
-  if (!wiki && !tv) return null;
+  // Stage 1 (Browser Global Mode): IMDb / TMDb / TheTVDB / TVMaze / Wikipedia
+  const [tvdb, wiki, tv] = await Promise.all([
+    searchTheTvdbBrowser(name, year, mediaType, hint),
+    fetchWiki(),
+    fetchTvMaze()
+  ]);
+  if (!tvdb && !wiki && !tv) return null;
   const posters = [];
+  if (tvdb && tvdb.poster_url) posters.push({ url: tvdb.poster_url, source: 'TheTVDB' });
   if (tv && tv.poster_url) posters.push({ url: tv.poster_url, source: 'TVMaze' });
   if (wiki && wiki.poster_url) posters.push({ url: wiki.poster_url, source: 'Wikipedia' });
   return {
-    imdb_id: (wiki && wiki.imdb_id) || (tv && tv.imdb_id) || '',
-    tmdb_id: (wiki && wiki.tmdb_id) || '',
-    title: (tv && tv.title) || (wiki && wiki.title) || name,
-    year: (wiki && wiki.year) || (tv && tv.year) || null,
-    overview: (wiki && wiki.overview) || (tv && tv.overview) || '',
+    imdb_id: (tvdb && tvdb.imdb_id) || (wiki && wiki.imdb_id) || (tv && tv.imdb_id) || '',
+    tmdb_id: (wiki && wiki.tmdb_id) || (tvdb && tvdb.tmdb_id) || '',
+    tvdb_id: (tvdb && tvdb.tvdb_id) || (wiki && wiki.tvdb_id) || (tv && tv.tvdb_id) || '',
+    title: (tvdb && tvdb.title) || (tv && tv.title) || (wiki && wiki.title) || name,
+    year: (tvdb && tvdb.year) || (wiki && wiki.year) || (tv && tv.year) || null,
+    overview: (tvdb && tvdb.overview) || (wiki && wiki.overview) || (tv && tv.overview) || '',
     genres: (tv && tv.genres) || [],
+    stage: (tvdb || (wiki && (wiki.imdb_id || wiki.tmdb_id || wiki.tvdb_id)) || (tv && (tv.imdb_id || tv.tvdb_id))) ? 'db' : 'web',
     posters
   };
 }
@@ -623,6 +708,9 @@ async function searchImagesHybrid(query, itemId = '') {
   };
   const [embyImgs] = await Promise.all([
     remotePromise,
+    searchTheTvdbBrowser(cleanQ, '', 'Series', '')
+      .then(t => { if (t && t.poster_url) add(t.poster_url, 'TheTVDB', t.title); })
+      .catch(() => {}),
     fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(cleanQ)}`)
       .then(r => r.json())
       .then(list => (list || []).slice(0, 6).forEach(x => add(x.show && x.show.image && (x.show.image.original || x.show.image.medium), 'TVMaze', x.show && x.show.name)))
@@ -911,12 +999,13 @@ function renderFiltered(elapsedSec = '') {
 
   let filtered = loadedItems.filter(item => {
     if (!query) return true;
-    const { tmdb, imdb } = getProviders(item);
+    const { tmdb, imdb, tvdb } = getProviders(item);
     const haystack = [
       item.Name,
       item.ProductionYear,
       tmdb,
       imdb,
+      tvdb,
       item.Path
     ].join(' ').toLowerCase();
     return haystack.includes(query);
@@ -947,8 +1036,9 @@ function renderFiltered(elapsedSec = '') {
   }
 
   resultsEl.innerHTML = filtered.map((item, idx) => {
-    const { tmdb, imdb } = getProviders(item);
+    const { tmdb, imdb, tvdb } = getProviders(item);
     const tmdbType = item.Type === 'Series' ? 'tv' : 'movie';
+    const tvdbType = item.Type === 'Series' ? 'series' : 'movies';
     const updatedAt = item.DateLastSaved
       ? new Date(item.DateLastSaved).toLocaleString()
       : 'N/A';
@@ -964,6 +1054,9 @@ function renderFiltered(elapsedSec = '') {
     const imdbHtml = imdb
       ? `<a class="badge imdb" href="https://www.imdb.com/title/${encodeURIComponent(imdb)}/" target="_blank" rel="noopener">IMDb: ${escapeHtml(imdb)}</a>`
       : `<span class="badge missing">Missing IMDb</span>`;
+    const tvdbHtml = tvdb
+      ? `<a class="badge emby-link" href="https://www.thetvdb.com/?tab=${tvdbType}&id=${encodeURIComponent(tvdb)}" target="_blank" rel="noopener">TVDb: ${escapeHtml(tvdb)}</a>`
+      : '';
     const safeId = escapeHtml(item.Id);
 
     return `
@@ -978,6 +1071,7 @@ function renderFiltered(elapsedSec = '') {
           <div class="badges" id="badges-${safeId}">
             ${tmdbHtml}
             ${imdbHtml}
+            ${tvdbHtml}
             ${ratingHtml}
             <a class="badge emby-link" href="${embyItemUrl}" target="_blank" rel="noopener">Open in Emby</a>
           </div>
@@ -1009,7 +1103,7 @@ function getRemoteSearchPath(itemType) {
   return itemType === 'Movie' ? '/emby/Items/RemoteSearch/Movie' : '/emby/Items/RemoteSearch/Series';
 }
 
-async function searchRemoteProviders(item, name, year, tmdbId = '', imdbId = '', altNames = []) {
+async function searchRemoteProviders(item, name, year, tmdbId = '', imdbId = '', altNames = [], tvdbId = '') {
   const endpoint = getRemoteSearchPath(item.Type);
   const queryOnce = async (searchName, useYear) => {
     const searchInfo = { Name: searchName };
@@ -1017,6 +1111,7 @@ async function searchRemoteProviders(item, name, year, tmdbId = '', imdbId = '',
     const providerIds = {};
     if (tmdbId) providerIds.Tmdb = tmdbId;
     if (imdbId) providerIds.Imdb = imdbId;
+    if (tvdbId) providerIds.Tvdb = tvdbId;
     if (Object.keys(providerIds).length > 0) searchInfo.ProviderIds = providerIds;
     const res = await embyPost(currentServerUrl, currentApiKey, endpoint, {
       SearchInfo: searchInfo,
@@ -1054,13 +1149,18 @@ function pickBestSearchMatch(results, cleanName, year) {
     const p = r.ProviderIds || {};
     const hasTmdb = Boolean(p.Tmdb || p.tmdb);
     const hasImdb = Boolean(p.Imdb || p.imdb);
+    const hasTvdb = Boolean(p.Tvdb || p.tvdb);
     const rName = (r.Name || '').toLowerCase().replace(/\band\b/g, '&');
     let score = 0;
     if (hasTmdb) score += 4;
     if (hasImdb) score += 4;
-    if (rName === targetName) score += 5;
+    if (hasTvdb) score += 3;
+    if (rName === targetName) score += 6;
     else if (rName.includes(targetName) || targetName.includes(rName)) score += 2;
-    if (year && Number(r.ProductionYear) === Number(year)) score += 3;
+    if (year && r.ProductionYear) {
+      if (Number(r.ProductionYear) === Number(year)) score += 4;
+      else if (Math.abs(Number(r.ProductionYear) - Number(year)) >= 4) score -= 5;
+    }
     if (r.ImageUrl) score += 1;
     return { r, score };
   });
@@ -1118,8 +1218,9 @@ async function reloadSingleItemCard(itemId, waitMs = 1500) {
     const idx = loadedItems.findIndex(x => x.Id === itemId);
     if (idx !== -1) loadedItems[idx] = updated;
 
-    const { tmdb, imdb } = getProviders(updated);
+    const { tmdb, imdb, tvdb } = getProviders(updated);
     const tmdbType = updated.Type === 'Series' ? 'tv' : 'movie';
+    const tvdbType = updated.Type === 'Series' ? 'series' : 'movies';
     const badgesEl = document.getElementById(`badges-${itemId}`);
     const titleEl = document.getElementById(`title-${itemId}`);
     const posterEl = document.getElementById(`poster-${itemId}`);
@@ -1144,15 +1245,39 @@ async function reloadSingleItemCard(itemId, waitMs = 1500) {
       const imdbHtml = imdb
         ? `<a class="badge imdb" href="https://www.imdb.com/title/${encodeURIComponent(imdb)}/" target="_blank" rel="noopener">IMDb: ${escapeHtml(imdb)}</a>`
         : `<span class="badge missing">Missing IMDb</span>`;
+      const tvdbHtml = tvdb
+        ? `<a class="badge emby-link" href="https://www.thetvdb.com/?tab=${tvdbType}&id=${encodeURIComponent(tvdb)}" target="_blank" rel="noopener">TVDb: ${escapeHtml(tvdb)}</a>`
+        : '';
       const ratingHtml = updated.CommunityRating
         ? `<span class="badge rating">★ ${Number(updated.CommunityRating).toFixed(1)}</span>`
         : '';
-      badgesEl.innerHTML = `${tmdbHtml}${imdbHtml}${ratingHtml}<a class="badge emby-link" href="${embyItemUrl}" target="_blank" rel="noopener">Open in Emby</a>`;
+      badgesEl.innerHTML = `${tmdbHtml}${imdbHtml}${tvdbHtml}${ratingHtml}<a class="badge emby-link" href="${embyItemUrl}" target="_blank" rel="noopener">Open in Emby</a>`;
     }
     return updated;
   } catch {
     return null;
   }
+}
+
+function cleanOriginalTitleFromWeb(rawText, fallbackName = '') {
+  let t = String(rawText || '').replace(/\s+/g, ' ').trim();
+  if (!t) return fallbackName;
+  t = t.replace(/^\s*(?:\[[^\]]+\]\s*)+/g, '');
+  t = t.replace(/^\s*(?:watch|stream|new poster(?: added)? for|teasers?(?: released)? for)\s+/i, '');
+  t = t.replace(/\s*[-—|]\s*(?:IMDb|Wikipedia|The Movie Database|TMDB|TheTVDB|Airtel Xstream.*|YouTube|KORB|HanCinema|Hoichoi|Chorki|Bongo|Klikk.*)$/i, '');
+  t = t.replace(/\s*\((?:TV Series|TV Mini Series|Movie|Film|Bangla|Hindi|Korean|Web Series)[^)]*\)\s*$/i, '');
+  t = t.split(/\s+[|—]\s+/)[0].trim();
+  t = t.replace(/\s*\((?:19|20)\d{2}(?:\s*[–-]\s*(?:(?:19|20)\d{2})?)?\)\s*$/, '').trim();
+  t = t.replace(/\s+(?:Full Web Series|Bangla Web Series|Web Series|Korean Drama|K-Drama|Hindi Dubbed|TV Show)\s*$/i, '').trim();
+  t = t.replace(/^['"“”‘’\-|:]+|['"“”‘’\-|:]+$/g, '').trim();
+  if (!t || t.length < 2 || t.length > 90) return fallbackName;
+  if (fallbackName) {
+    const fWords = fallbackName.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+    const tLow = t.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+    const matched = fWords.filter(w => tLow.includes(w)).length;
+    if (fWords.length && matched < Math.min(fWords.length, 2)) return fallbackName;
+  }
+  return t;
 }
 
 async function autoFindAndUpdate(itemId, batchMode = false) {
@@ -1164,7 +1289,8 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
   const searchYear = parsed.year;
   const searchHint = parsed.hint;
 
-  setItemStatus(itemId, `Checking Emby DB & web databases for "${cleanName}"${searchYear ? ` (${searchYear})` : ''}${searchHint ? ` [${searchHint}]` : ''}...`);
+  // STAGE 1: Search IMDb, TMDb, and TheTVDB (Emby DB + External Lookup)
+  setItemStatus(itemId, `Stage 1: Searching IMDb, TMDb & TheTVDB for "${cleanName}"${searchYear ? ` (${searchYear})` : ''}${searchHint ? ` [${searchHint}]` : ''}...`);
   try {
     const [embyResults, webMeta] = await Promise.all([
       searchRemoteProviders(item, cleanName, searchYear, '', '', altNames).catch(() => []),
@@ -1172,27 +1298,47 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
     ]);
 
     let appliedDb = false;
-    let bestEmby = null;
+    let bestEmby = embyResults.length > 0 ? pickBestSearchMatch(embyResults, cleanName, searchYear) : null;
+    const bestEmbyYearMismatch = Boolean(
+      bestEmby && searchYear && bestEmby.ProductionYear &&
+      Math.abs(Number(bestEmby.ProductionYear) - Number(searchYear)) >= 4
+    );
+    const webHasDbIds = Boolean(webMeta && (webMeta.tmdb_id || webMeta.imdb_id || webMeta.tvdb_id));
 
-    if (embyResults.length > 0 && !(searchHint && !searchYear && !item.ProductionYear)) {
-      bestEmby = pickBestSearchMatch(embyResults, cleanName, searchYear);
-      setItemStatus(itemId, `Applying Emby DB match "${bestEmby.Name || cleanName}"...`);
+    if (bestEmby && !bestEmbyYearMismatch && !(searchHint && !searchYear && !item.ProductionYear && webHasDbIds)) {
+      const mergedPids = { ...(bestEmby.ProviderIds || {}) };
+      if (webMeta) {
+        if (webMeta.tmdb_id && !mergedPids.Tmdb && !mergedPids.tmdb) mergedPids.Tmdb = webMeta.tmdb_id;
+        if (webMeta.imdb_id && !mergedPids.Imdb && !mergedPids.imdb) mergedPids.Imdb = webMeta.imdb_id;
+        if (webMeta.tvdb_id && !mergedPids.Tvdb && !mergedPids.tvdb) mergedPids.Tvdb = webMeta.tvdb_id;
+      }
+      bestEmby.ProviderIds = mergedPids;
+      setItemStatus(itemId, `Applying IMDb/TMDb/TheTVDB match "${bestEmby.Name || cleanName}"...`);
       await applyMatchAndRefresh(item, bestEmby);
       appliedDb = true;
-    } else if (webMeta && (webMeta.tmdb_id || webMeta.imdb_id)) {
+    } else if (webHasDbIds) {
       const providerIds = {};
       if (webMeta.tmdb_id) providerIds.Tmdb = webMeta.tmdb_id;
       if (webMeta.imdb_id) providerIds.Imdb = webMeta.imdb_id;
+      if (webMeta.tvdb_id) providerIds.Tvdb = webMeta.tvdb_id;
       const resolvedName = webMeta.title || cleanName;
-      setItemStatus(itemId, `Found external match "${resolvedName}" (${webMeta.tmdb_id || webMeta.imdb_id}). Applying to Emby...`);
-      await applyMatchAndRefresh(item, {
-        Name: resolvedName,
-        ProductionYear: webMeta.year || (searchYear ? Number(searchYear) : undefined),
-        ProviderIds: providerIds
-      });
+      // Check if Emby remote providers recognize these verified external IDs
+      const idResults = await searchRemoteProviders(item, resolvedName, webMeta.year || searchYear, webMeta.tmdb_id, webMeta.imdb_id, altNames, webMeta.tvdb_id).catch(() => []);
+      if (idResults.length > 0) {
+        bestEmby = pickBestSearchMatch(idResults, resolvedName, webMeta.year || searchYear);
+        bestEmby.ProviderIds = { ...providerIds, ...(bestEmby.ProviderIds || {}) };
+        setItemStatus(itemId, `Found DB match "${bestEmby.Name || resolvedName}" (${webMeta.imdb_id || webMeta.tmdb_id || webMeta.tvdb_id}). Applying...`);
+        await applyMatchAndRefresh(item, bestEmby);
+      } else {
+        setItemStatus(itemId, `Found DB match "${resolvedName}" (${webMeta.imdb_id || webMeta.tmdb_id || webMeta.tvdb_id}). Applying to Emby...`);
+        await applyMatchAndRefresh(item, {
+          Name: resolvedName,
+          ProductionYear: webMeta.year || (searchYear ? Number(searchYear) : undefined),
+          ProviderIds: providerIds
+        });
+      }
       appliedDb = true;
-    } else if (embyResults.length > 0) {
-      bestEmby = pickBestSearchMatch(embyResults, cleanName, searchYear);
+    } else if (bestEmby) {
       setItemStatus(itemId, `Applying Emby DB match "${bestEmby.Name || cleanName}"...`);
       await applyMatchAndRefresh(item, bestEmby);
       appliedDb = true;
@@ -1206,6 +1352,7 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       const extraPids = {};
       if (webMeta && webMeta.imdb_id) extraPids.Imdb = webMeta.imdb_id;
       if (webMeta && webMeta.tmdb_id) extraPids.Tmdb = webMeta.tmdb_id;
+      if (webMeta && webMeta.tvdb_id) extraPids.Tvdb = webMeta.tvdb_id;
       const infoRes = await updateItemInfoHybrid(item.Id, {
         name: (desiredTitle && ((item.Name || '').trim() !== desiredTitle || rawLooksMessy)) ? desiredTitle : '',
         overview: (webMeta && webMeta.overview) || '',
@@ -1222,12 +1369,13 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
     let updatedWebTitleInfo = updatedDirectInfo;
     let lastUploadErr = '';
 
-    const noMovieDbMatch = !appliedDb && (!webMeta || (!webMeta.tmdb_id && !webMeta.imdb_id));
+    const noMovieDbMatch = !appliedDb && !webHasDbIds;
 
+    // STAGE 2: Google / Web Search fallback to collect Original Title & Poster Image
     if (!hasPrimary || noMovieDbMatch) {
       setItemStatus(itemId, noMovieDbMatch
-        ? `Not in Movie DB — searching all sources for "${cleanName}" title & poster...`
-        : `Poster missing — searching all image sources for "${desiredTitle}"...`);
+        ? `Stage 2: Not in IMDb/TMDb/TheTVDB — searching Google/Web for Original Title & poster for "${cleanName}"...`
+        : `Stage 2: Poster missing — searching Google/Web & all image sources for "${desiredTitle}"...`);
 
       const candidates = [];
       const seenUrls = new Set();
@@ -1255,16 +1403,18 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
         }
       }
 
-      const fallbackCleanTitle = (altNames && altNames[0]) || desiredTitle;
       if (noMovieDbMatch) {
         const topCaption = (candidates[0] && candidates[0].title) ? candidates[0].title.trim() : '';
+        const webOriginalTitle = (webMeta && webMeta.title && webMeta.title !== cleanName)
+          ? webMeta.title
+          : cleanOriginalTitleFromWeb(topCaption, (altNames && altNames[0]) || desiredTitle);
         const capYearMatch = topCaption.match(/\b((?:19|20)\d{2})\b/);
-        const fallbackYear = searchYear ? Number(searchYear) : (capYearMatch ? Number(capYearMatch[1]) : null);
+        const fallbackYear = (webMeta && webMeta.year) || (searchYear ? Number(searchYear) : (capYearMatch ? Number(capYearMatch[1]) : null));
         const fallbackOverview = (webMeta && webMeta.overview) || topCaption || '';
-        const titleChanged = (item.Name || '').trim() !== fallbackCleanTitle;
+        const titleChanged = (item.Name || '').trim() !== webOriginalTitle;
         if (titleChanged || fallbackOverview || fallbackYear) {
           const infoRes = await updateItemInfoHybrid(item.Id, {
-            name: fallbackCleanTitle,
+            name: webOriginalTitle,
             overview: fallbackOverview,
             year: fallbackYear
           }).catch(() => null);
@@ -1276,7 +1426,7 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
         const maxTry = Math.min(candidates.length, 25);
         for (let i = 0; i < maxTry; i++) {
           const img = candidates[i];
-          setItemStatus(itemId, `Trying image ${i + 1}/${maxTry} 1-by-1...`);
+          setItemStatus(itemId, `Stage 2: Trying image ${i + 1}/${maxTry} 1-by-1...`);
           try {
             await uploadImageUrlHybrid(item.Id, 'Primary', img.url);
             uploadedWebImg = true;
@@ -1293,12 +1443,13 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       }
     }
 
-    const { tmdb, imdb } = getProviders(updated || {});
-    if (appliedDb || uploadedWebImg || updatedWebTitleInfo || tmdb || imdb || (webMeta && webMeta.overview)) {
+    const { tmdb, imdb, tvdb } = getProviders(updated || {});
+    if (appliedDb || uploadedWebImg || updatedWebTitleInfo || tmdb || imdb || tvdb || (webMeta && webMeta.overview)) {
       const parts = [];
       if (tmdb) parts.push(`TMDb:${tmdb}`);
       if (imdb) parts.push(`IMDb:${imdb}`);
-      if (updatedWebTitleInfo) parts.push('Title & Info Updated');
+      if (tvdb) parts.push(`TVDb:${tvdb}`);
+      if (updatedWebTitleInfo) parts.push('Original Title & Info Updated');
       if (uploadedWebImg) parts.push('Poster Uploaded');
       else if (appliedDb && hasPrimary) parts.push('DB Info & Img Updated');
       else if (!hasPrimary && lastUploadErr) parts.push(`Poster failed: ${lastUploadErr}`);
@@ -1431,14 +1582,17 @@ function openIdentifyModal(itemId) {
   currentSearchMatches = [];
 
   const parsed = parseTitleAndYear(item.Name, item.ProductionYear, item.Path);
-  const { tmdb, imdb } = getProviders(item);
+  const { tmdb, imdb, tvdb } = getProviders(item);
   document.getElementById('identifyTitle').textContent = `Identify & Update: ${item.Name}`;
   document.getElementById('idSearchName').value = parsed.name;
   document.getElementById('idSearchYear').value = parsed.year;
   document.getElementById('idSearchTmdb').value = tmdb || '';
   document.getElementById('idSearchImdb').value = imdb || '';
+  if (document.getElementById('idSearchTvdb')) {
+    document.getElementById('idSearchTvdb').value = tvdb || '';
+  }
   document.getElementById('identifyStatus').className = 'status';
-  document.getElementById('identifyStatus').textContent = 'Searching providers...';
+  document.getElementById('identifyStatus').textContent = 'Searching IMDb, TMDb & TheTVDB providers...';
   document.getElementById('identifyResults').innerHTML = '';
   document.getElementById('identifyModal').classList.add('open');
 
@@ -1457,17 +1611,18 @@ async function runModalSearch() {
   const year = document.getElementById('idSearchYear').value.trim();
   const tmdbId = document.getElementById('idSearchTmdb').value.trim();
   const imdbId = document.getElementById('idSearchImdb').value.trim();
+  const tvdbId = (document.getElementById('idSearchTvdb') && document.getElementById('idSearchTvdb').value.trim()) || '';
   const statusEl = document.getElementById('identifyStatus');
   const resultsEl = document.getElementById('identifyResults');
 
-  if (!name && !tmdbId && !imdbId) {
+  if (!name && !tmdbId && !imdbId && !tvdbId) {
     statusEl.className = 'status error';
-    statusEl.textContent = 'Enter a Title or TMDb/IMDb ID to search.';
+    statusEl.textContent = 'Enter a Title or TMDb/IMDb/TVDb ID to search.';
     return;
   }
 
   statusEl.className = 'status';
-  statusEl.textContent = 'Searching Emby & web metadata databases (IMDb, TMDb, TVMaze, Wikipedia)...';
+  statusEl.textContent = 'Searching IMDb, TMDb, TheTVDB, TVMaze, Wikipedia & Google/Web...';
   resultsEl.innerHTML = '';
 
   try {
@@ -1475,15 +1630,16 @@ async function runModalSearch() {
     const modalAlt = parseTitleAndYear(queryName, year, currentModalItem.Path).altNames || [];
     const hint = extractRegionHint(currentModalItem.Name, currentModalItem.Path);
     const [embyResults, webMeta] = await Promise.all([
-      searchRemoteProviders(currentModalItem, queryName, year, tmdbId, imdbId, modalAlt).catch(() => []),
+      searchRemoteProviders(currentModalItem, queryName, year, tmdbId, imdbId, modalAlt, tvdbId).catch(() => []),
       lookupMetadataHybrid(queryName, year, currentModalItem.Type, hint).catch(() => null)
     ]);
 
     const combined = [...embyResults];
-    if (webMeta && (webMeta.imdb_id || webMeta.tmdb_id || webMeta.overview)) {
+    if (webMeta && (webMeta.imdb_id || webMeta.tmdb_id || webMeta.tvdb_id || webMeta.overview)) {
       const pids = {};
       if (webMeta.tmdb_id) pids.Tmdb = webMeta.tmdb_id;
       if (webMeta.imdb_id) pids.Imdb = webMeta.imdb_id;
+      if (webMeta.tvdb_id) pids.Tvdb = webMeta.tvdb_id;
       const alreadyHasImdb = webMeta.imdb_id && combined.some(c => {
         const p = c.ProviderIds || {};
         return (p.Imdb || p.imdb) === webMeta.imdb_id;
@@ -1495,7 +1651,7 @@ async function runModalSearch() {
           ProviderIds: pids,
           Overview: webMeta.overview || '',
           ImageUrl: webMeta.posters && webMeta.posters[0] ? webMeta.posters[0].url : '',
-          SearchProviderName: 'Web Lookup (IMDb / Wikidata / TVMaze)',
+          SearchProviderName: webMeta.stage === 'google_web' ? 'Google/Web Lookup' : 'IMDb / TheTVDB / Wikidata',
           _extraWebMeta: webMeta
         });
       }
@@ -1582,15 +1738,17 @@ async function forceApplyIdsFromModal() {
   const year = document.getElementById('idSearchYear').value.trim();
   const tmdbId = document.getElementById('idSearchTmdb').value.trim();
   const imdbId = document.getElementById('idSearchImdb').value.trim();
+  const tvdbId = (document.getElementById('idSearchTvdb') && document.getElementById('idSearchTvdb').value.trim()) || '';
   const statusEl = document.getElementById('identifyStatus');
 
   const providerIds = {};
   if (tmdbId) providerIds.Tmdb = tmdbId;
   if (imdbId) providerIds.Imdb = imdbId;
+  if (tvdbId) providerIds.Tvdb = tvdbId;
 
   if (Object.keys(providerIds).length === 0) {
     statusEl.className = 'status error';
-    statusEl.textContent = 'Enter at least one TMDb ID or IMDb ID (e.g. tt1234567) first.';
+    statusEl.textContent = 'Enter at least one TMDb, IMDb (e.g. tt1234567), or TVDb ID first.';
     return;
   }
 
@@ -1674,7 +1832,7 @@ async function tryAllModalImagesOneByOne() {
 
   if (!succeeded && !modalImageBatchAbort) {
     statusEl.className = 'status error';
-    statusEl.textContent = 'Tried all images 1-by-1, none succeeded. Try searching a different title, Google Images, or Cinefreak.';
+    statusEl.textContent = 'Tried all images 1-by-1, none succeeded. Try searching a different title or opening Google Images.';
   }
 
   modalImageBatchRunning = false;
@@ -1688,20 +1846,15 @@ async function runWebImageSearch() {
   const gridEl = document.getElementById('imageResultsGrid');
   const tryBtn = document.getElementById('tryAllModalImgsBtn');
   const gLink = document.getElementById('googleImagesLink');
-  const cLink = document.getElementById('cinefreakLink');
   if (!q) return;
   if (gLink) {
     gLink.href = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
-  }
-  if (cLink && currentImageModalItem) {
-    const cleanQ = parseTitleAndYear(currentImageModalItem.Name, currentImageModalItem.ProductionYear, currentImageModalItem.Path).name;
-    cLink.href = `https://cinefreak.ch/?s=${encodeURIComponent(cleanQ)}`;
   }
 
   modalImageList = [];
   if (tryBtn) tryBtn.style.display = 'none';
   statusEl.className = 'status';
-  statusEl.textContent = `Searching ALL image sources (Emby, IMDb, TVMaze, iTunes, Web, Wikipedia) for "${q}"...`;
+  statusEl.textContent = `Searching ALL image sources (Emby, IMDb, TheTVDB, TVMaze, iTunes, Google/Web, Wikipedia) for "${q}"...`;
   gridEl.innerHTML = '';
 
   try {
@@ -1711,8 +1864,8 @@ async function runWebImageSearch() {
     modalImageList = images;
     if (!images.length) {
       statusEl.textContent = backendAvailable
-        ? 'No images found for this query. Try another search term, click Google Images / Cinefreak, paste an Image URL, or upload a local file.'
-        : 'No images found in Emby/TVMaze/iTunes/Wikipedia (Global Mode). Click "Google Images" or "Cinefreak" to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
+        ? 'No images found for this query. Try another search term, click Google Images, paste an Image URL, or upload a local file.'
+        : 'No images found in Emby/TheTVDB/TVMaze/iTunes/Wikipedia (Global Mode). Click "Google Images" to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
       return;
     }
     if (tryBtn) tryBtn.style.display = 'inline-block';

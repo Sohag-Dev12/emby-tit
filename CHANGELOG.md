@@ -2,6 +2,17 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.8] - 2026-12-11
+
+### Changed
+- **2-Stage Search Pipeline (`server.py` & `script.js`)**:
+  - **Stage 1 (Databases First):** Searches **IMDb**, **TMDb** (via Emby RemoteSearch + Wikidata + TheTVDB remote IDs + web DB bridge), and **TheTVDB** (`https://api4.thetvdb.com/web/search/queries` + Wikidata `P4835`/`P12196` + TVMaze) — and applies `Tmdb`, `Imdb`, and `Tvdb` IDs cleanly to Emby (`autoFindAndUpdate`, `runModalSearch`, `#idSearchTvdb`, and item badges).
+  - **Stage 2 (Google/Web Search Fallback):** When Stage 1 DBs have no match or poster/title is missing, searches Google Suggest + Web Image Search + iTunes to extract a clean **Original Title**, Year, Overview & Poster image (`search_web_google_fallback`, `extract_clean_original_title`, `cleanOriginalTitleFromWeb`).
+- Tightened `has_title_overlap` for short 2-word titles (prevents false 1-word matches like `36 Ghante` for `36 Ghanta`) and added `TheTVDB` poster support to `search_all_images` & Global Mode browser lookup.
+
+### Removed
+- Removed all **Cinefreak** links, UI button (`#cinefreakLink`), status prompts, and `cineimg.xyz` / `cinefreak.ch` special cases.
+
 ## [1.5.7] - 2026-12-11
 
 ### Added

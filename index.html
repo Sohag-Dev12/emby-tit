@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.5.7)</title>
-  <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, or poster metadata. Auto-identify across Emby, IMDb, TVMaze, Wikipedia, and Wikidata, run parallel batch updates, and upload posters directly from web image search." />
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.5.8)</title>
+  <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, TheTVDB, or poster metadata. Auto-identify across IMDb, TMDb, TheTVDB, and Google/Web Search fallback, run parallel batch updates, and upload posters directly." />
   <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
   <meta name="author" content="Sohag-Dev12" />
   <meta name="robots" content="index, follow" />
@@ -29,7 +29,7 @@
     "name": "emby-tit — Emby Missing TMDb & IMDb Finder",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, Linux, macOS, Web",
-    "softwareVersion": "1.4.0",
+    "softwareVersion": "1.5.8",
     "url": "https://sohag-dev12.github.io/emby-tit/",
     "codeRepository": "https://github.com/Sohag-Dev12/emby-tit",
     "author": {
@@ -45,7 +45,7 @@
   }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=1.5.7" />
+  <link rel="stylesheet" href="styles.css?v=1.5.8" />
 </head>
 <body>
   <div class="container">
@@ -56,7 +56,7 @@
       </div>
       <div class="header-actions">
         <span class="version-badge" id="modeBadge">Checking Mode...</span>
-        <span class="version-badge" id="appVersionBadge">v1.5.7</span>
+        <span class="version-badge" id="appVersionBadge">v1.5.8</span>
         <a class="btn-sm btn-refresh" href="global/index.html" style="text-decoration:none; color:#fff;">🌐 Global</a>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
@@ -220,7 +220,7 @@
         <h2 id="identifyTitle">Find &amp; Update Metadata</h2>
         <button class="btn-sm btn-refresh" onclick="closeIdentifyModal()">✕ Close</button>
       </div>
-      <div class="modal-grid">
+      <div class="modal-grid" style="grid-template-columns: 2fr 0.7fr 1fr 1fr 1fr;">
         <div>
           <label for="idSearchName">Title</label>
           <input id="idSearchName" type="text" placeholder="Show or Movie name" />
@@ -237,12 +237,16 @@
           <label for="idSearchImdb">IMDb ID (optional)</label>
           <input id="idSearchImdb" type="text" placeholder="e.g. tt1234567" />
         </div>
+        <div>
+          <label for="idSearchTvdb">TVDb ID (optional)</label>
+          <input id="idSearchTvdb" type="text" placeholder="e.g. 436719" />
+        </div>
       </div>
       <div class="modal-actions">
         <button class="btn-sm btn-identify" onclick="runModalSearch()">🔍 Search Providers</button>
-        <button class="btn-sm btn-auto" onclick="forceApplyIdsFromModal()">⚡ Apply Entered TMDb/IMDb ID &amp; Update All</button>
+        <button class="btn-sm btn-auto" onclick="forceApplyIdsFromModal()">⚡ Apply Entered IDs &amp; Update All</button>
       </div>
-      <div class="status" id="identifyStatus">Search by title/year or enter a TMDb/IMDb ID directly.</div>
+      <div class="status" id="identifyStatus">Search by title/year (IMDb, TMDb, TheTVDB) or enter an ID directly.</div>
       <div class="search-results" id="identifyResults" style="margin-top:12px;"></div>
     </div>
   </div>
@@ -253,7 +257,7 @@
         <h2 id="imageModalTitle">Web Image Search &amp; Upload to Emby</h2>
         <button class="btn-sm btn-refresh" onclick="closeImageModal()">✕ Close</button>
       </div>
-      <div class="modal-grid" style="grid-template-columns: 1fr auto auto auto;">
+      <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">
         <div>
           <label for="imgSearchQuery">Web / Google Image Search Query</label>
           <input id="imgSearchQuery" type="text" placeholder="e.g. 36 Ghanta bangla web series poster" onkeydown="if (event.key === 'Enter') runWebImageSearch()" />
@@ -263,9 +267,6 @@
         </div>
         <div style="display:flex; align-items:end;">
           <a id="googleImagesLink" class="btn-sm btn-identify" href="https://www.google.com/search?tbm=isch" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🌐 Google Images</a>
-        </div>
-        <div style="display:flex; align-items:end;">
-          <a id="cinefreakLink" class="btn-sm btn-refresh" href="https://cinefreak.ch/" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🎬 Cinefreak</a>
         </div>
       </div>
       <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">
@@ -298,7 +299,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.5.7)</h2>
+        <h2>Project Index &amp; Version History (v1.5.8)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -333,6 +334,7 @@
           <tr><th>Version</th><th>Highlights</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.5.8</strong></td><td>Fixed 2-stage metadata pipeline: Stage 1 searches <strong>IMDb</strong>, <strong>TMDb</strong>, and <strong>TheTVDB</strong> (<code>api4.thetvdb.com</code> + Wikidata <code>P4835</code>/<code>P12196</code> + Web DB bridge) and applies <code>Tvdb</code>/<code>Tmdb</code>/<code>Imdb</code> IDs; Stage 2 searches Google/Web to collect clean <strong>Original Title</strong>, Year &amp; Poster when DBs miss. Removed Cinefreak links and special cases.</td></tr>
           <tr><td><strong>v1.5.6</strong></td><td>Added backend version-mismatch warning banner when old <code>server.py</code> is still running, normalized <code>localhost</code> → <code>127.0.0.1</code> in Python requests, added short-title Bing fallback, and increased post-Apply delay before poster fallback so Emby refresh doesn't overwrite uploaded posters.</td></tr>
           <tr><td><strong>v1.5.5</strong></td><td>Added one-click <strong>🎬📺 All TV &amp; Movies</strong> scan preset plus new Metadata Filters for <strong>Missing Image + Title + All Info</strong>, <strong>Missing Any (Info/Poster/Title)</strong>, and <strong>Messy / Uncleaned Title Only</strong>.</td></tr>
           <tr><td><strong>v1.5.4</strong></td><td>Fixed dual/hyphenated titles like <code>Mr. Queen-Jonab Rani (2023) S01</code>: splits dual titles (<code>altNames</code>), enforces title word-overlap scoring on IMDb/Wikipedia/iTunes, searches IMDb with and without dubbed year so original <code>Mr. Queen (2020)</code> (<code>tt13400006</code>, TMDb <code>108261</code>) matches cleanly, and ensures messy titles are always cleaned even without DB hits.</td></tr>
@@ -352,6 +354,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.5.7"></script>
+  <script src="script.js?v=1.5.8"></script>
 </body>
 </html>

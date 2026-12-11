@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.6.0) */
-const APP_VERSION = '1.6.0';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.6.1) */
+const APP_VERSION = '1.6.1';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -862,8 +862,8 @@ async function loadUpdatedItems() {
 
     const needsOverview = ['missing_overview', 'missing_all_info', 'missing_any_all'].includes(providerFilter);
     const fieldsList = needsOverview
-      ? 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,SeriesId,ImageTags,Overview'
-      : 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,SeriesId,ImageTags';
+      ? 'ProviderIds,Path,ProductionYear,DateLastSaved,DateCreated,CommunityRating,ParentId,SeriesId,ImageTags,Overview'
+      : 'ProviderIds,Path,ProductionYear,DateLastSaved,DateCreated,CommunityRating,ParentId,SeriesId,ImageTags';
 
     const params = new URLSearchParams({
       Recursive: 'true',
@@ -939,20 +939,83 @@ async function loadUpdatedItems() {
 function isMessyTitle(item) {
   const raw = (item.Name || '').trim();
   if (!raw) return true;
+  if (/[_[\]]/.test(raw) || /\b[a-z0-9]+\.[a-z0-9]+\.[a-z0-9]+\b/i.test(raw)) {
+    return true;
+  }
   if (/\b(?:1080p|720p|2160p|480p|4k|web-dl|webdl|webrip|hdrip|bluray|brrip|x264|x265|hevc|amzn|ddp?\d|s\d{1,2})\b/i.test(raw)) {
     return true;
   }
-  const parsed = parseTitleAndYear(raw, item.ProductionYear, item.Path);
-  return parsed.name !== raw;
+  const withoutAbbrev = raw.replace(/\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|No|Vol)\.\s+/gi, '$1 ');
+  const parsed = parseTitleAndYear(withoutAbbrev, item.ProductionYear, item.Path);
+  return parsed.name !== withoutAbbrev;
 }
 
 function scanAllMoviesAndSeries() {
   document.getElementById('librarySelect').value = '';
   document.getElementById('parentIdInput').value = '';
   document.getElementById('itemTypes').value = 'Movie,Series';
+  const filterEl = document.getElementById('providerFilter');
+  if (filterEl && (filterEl.value === 'all' || filterEl.value.startsWith('has_'))) {
+    filterEl.value = 'missing_any_or_img';
+    localStorage.setItem('emby_provider_filter', filterEl.value);
+  }
   localStorage.setItem('emby_parent_id', '');
   localStorage.setItem('emby_item_types', 'Movie,Series');
   loadUpdatedItems();
+}
+
+function switchToMissingOnlyAndScan() {
+  const filterEl = document.getElementById('providerFilter');
+  if (filterEl) {
+    filterEl.value = 'missing_any_or_img';
+    localStorage.setItem('emby_provider_filter', 'missing_any_or_img');
+  }
+  loadUpdatedItems();
+}
+
+async function refreshAndScanLibrary() {
+  const serverUrl = document.getElementById('serverUrl').value.trim().replace(/\/+$/, '');
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const parentId = document.getElementById('parentIdInput').value.trim() || document.getElementById('librarySelect').value;
+  const statusEl = document.getElementById('status');
+  const btn = document.getElementById('refreshScanBtn');
+  const cfg = getRefreshConfig();
+
+  if (!serverUrl || !apiKey) {
+    statusEl.className = 'status error';
+    statusEl.textContent = 'Please enter both your Emby Server URL and API Key.';
+    return;
+  }
+
+  currentServerUrl = serverUrl;
+  currentApiKey = apiKey;
+  if (btn) btn.disabled = true;
+  statusEl.className = 'status';
+  statusEl.textContent = parentId
+    ? `Running Emby ${cfg.label} on library ${parentId}...`
+    : `Running Emby ${cfg.label} + library refresh across all libraries...`;
+
+  try {
+    if (parentId) {
+      await forceRefreshMetadataAndImages(parentId, cfg);
+    } else {
+      await embyPost(serverUrl, apiKey, '/emby/Library/Refresh?Recursive=true');
+      const folders = await embyFetchJson(serverUrl, apiKey, '/emby/Library/VirtualFolders').catch(() => []);
+      if (Array.isArray(folders)) {
+        await Promise.all(
+          folders.filter(f => f && f.ItemId).map(f => forceRefreshMetadataAndImages(f.ItemId, cfg).catch(() => null))
+        );
+      }
+    }
+    statusEl.textContent = `Emby ${cfg.label} triggered! Waiting 2s then re-scanning list...`;
+    await new Promise(r => setTimeout(r, 2000));
+    await loadUpdatedItems();
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = `Refresh & Scan failed: ${err.message}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function scanEmbyServerLibrary() {
@@ -961,6 +1024,7 @@ async function scanEmbyServerLibrary() {
   const parentId = document.getElementById('parentIdInput').value.trim() || document.getElementById('librarySelect').value;
   const statusEl = document.getElementById('status');
   const libBtn = document.getElementById('libScanBtn');
+  const cfg = getRefreshConfig();
 
   if (!serverUrl || !apiKey) {
     statusEl.className = 'status error';
@@ -971,12 +1035,12 @@ async function scanEmbyServerLibrary() {
   libBtn.disabled = true;
   statusEl.className = 'status';
   statusEl.textContent = parentId
-    ? `Triggering Emby server scan for library ID ${parentId}...`
+    ? `Triggering Emby server scan (${cfg.label}) for library ID ${parentId}...`
     : 'Triggering full Emby server library scan...';
 
   try {
     const endpoint = parentId
-      ? `/emby/Items/${encodeURIComponent(parentId)}/Refresh?Recursive=true`
+      ? `/emby/Items/${encodeURIComponent(parentId)}/Refresh?Recursive=true&MetadataRefreshMode=${cfg.metaMode}&ImageRefreshMode=${cfg.imgMode}&ReplaceAllMetadata=${cfg.replaceMeta}&ReplaceAllImages=${cfg.replaceImages}`
       : '/emby/Library/Refresh?Recursive=true';
     await embyPost(serverUrl, apiKey, endpoint);
     statusEl.textContent = 'Emby library scan started! Waiting 1.5s then quick-scanning items...';
@@ -1058,17 +1122,27 @@ function renderFiltered(elapsedSec = '') {
     if (sortOrder === 'year_desc') {
       return (b.ProductionYear || 0) - (a.ProductionYear || 0);
     }
-    return new Date(b.DateLastSaved || 0) - new Date(a.DateLastSaved || 0);
+    return new Date(b.DateLastSaved || b.DateCreated || 0) - new Date(a.DateLastSaved || a.DateCreated || 0);
   });
 
   lastFilteredItems = filtered;
   const hasVisible = filtered.length > 0;
+  const filterSelect = document.getElementById('providerFilter');
+  const activeFilterVal = filterSelect ? filterSelect.value : '';
+  const activeFilterText = (filterSelect && filterSelect.options[filterSelect.selectedIndex])
+    ? filterSelect.options[filterSelect.selectedIndex].text
+    : activeFilterVal;
+  const showMissingQuickBtn = hasVisible && (activeFilterVal === 'all' || activeFilterVal === 'missing_any_all' || activeFilterVal.startsWith('has_'));
+
   document.getElementById('autoAllBtn').style.display = hasVisible ? 'inline-block' : 'none';
   document.getElementById('refreshAllBtn').style.display = hasVisible ? 'inline-block' : 'none';
+  if (document.getElementById('missingOnlyQuickBtn')) {
+    document.getElementById('missingOnlyQuickBtn').style.display = showMissingQuickBtn ? 'inline-block' : 'none';
+  }
   document.getElementById('rescanBtn').style.display = currentServerUrl ? 'inline-block' : 'none';
 
   statusEl.className = 'status';
-  statusEl.textContent = `Showing ${filtered.length} matching item(s) (of ${loadedItems.length} loaded)${elapsedSec ? ` in ${elapsedSec}s` : ''}.`;
+  statusEl.textContent = `Showing ${filtered.length} matching item(s) [Filter: ${activeFilterText}]${elapsedSec ? ` in ${elapsedSec}s` : ''}.`;
 
   if (filtered.length === 0) {
     resultsEl.innerHTML = '<div class="card">No matching items found. Everything in this selection has TMDb &amp; IMDb metadata!</div>';
@@ -1079,8 +1153,9 @@ function renderFiltered(elapsedSec = '') {
     const { tmdb, imdb, tvdb } = getProviders(item);
     const tmdbType = item.Type === 'Series' ? 'tv' : 'movie';
     const tvdbType = item.Type === 'Series' ? 'series' : 'movies';
-    const updatedAt = item.DateLastSaved
-      ? new Date(item.DateLastSaved).toLocaleString()
+    const savedRaw = item.DateLastSaved || item.DateCreated;
+    const updatedAt = savedRaw
+      ? new Date(savedRaw).toLocaleString()
       : 'N/A';
     const posterUrl = getItemPosterSrc(item);
     const seriesIdEsc = escapeHtml(item.SeriesId || '');
@@ -1347,7 +1422,7 @@ async function reloadSingleItemCard(itemId, waitMs = 1500) {
     const data = await embyFetchJson(
       currentServerUrl,
       currentApiKey,
-      `/emby/Items?Ids=${encodeURIComponent(itemId)}&Fields=ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,SeriesId,ImageTags`
+      `/emby/Items?Ids=${encodeURIComponent(itemId)}&Fields=ProviderIds,Path,ProductionYear,DateLastSaved,DateCreated,CommunityRating,SeriesId,ImageTags`
     );
     const updated = (data.Items || [])[0];
     if (!updated) return null;

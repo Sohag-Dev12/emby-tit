@@ -2,6 +2,17 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.6.1] - 2026-12-11
+
+### Added
+- Added **🔄 Refresh & Scan** (`refreshAndScanLibrary`) in the top scan bar to execute the selected **Refresh Mode** (`Full Refresh`, `Missing Only`, `Images Only`, `Metadata Only`, or `Scan Files`) on Emby and automatically reload the list.
+- Added **🎯 Filter Missing Only** (`switchToMissingOnlyAndScan`) quick button and active `[Filter: ...]` readout in the status bar so it is immediately clear why items are shown.
+
+### Fixed
+- Prevented **🎬📺 All TV & Movies** (`scanAllMoviesAndSeries`) from showing already-complete items when `Metadata Filter` was left on `all` or `has_*` (auto-switches to `missing_any_or_img`).
+- Fixed **`Saved: N/A`** on cards by requesting `DateCreated` alongside `DateLastSaved` and falling back to `DateLastSaved || DateCreated`.
+- Tightened `isMessyTitle()` so standard title abbreviations like `Mr.` or `Dr.` are not falsely flagged as messy filenames.
+
 ## [1.6.0] - 2026-12-11
 
 ### Added

@@ -2,6 +2,15 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.5] - 2026-12-11
+
+### Added
+- Added one-click **🎬📺 All TV & Movies** scan button (`scanAllMoviesAndSeries`) to reset `ParentId` to All Libraries, set Media Type to `Movies & Series`, and run a Quick Scan.
+- Added new **Metadata Filter** options:
+  - `Missing Image + Title + All Info (No TMDb, IMDb, Overview & Poster)`
+  - `Missing Any (TMDb, IMDb, Poster, Overview or Messy Title)`
+  - `Messy / Uncleaned Title Only` (`isMessyTitle`)
+
 ## [1.5.4] - 2026-12-11
 
 ### Fixed

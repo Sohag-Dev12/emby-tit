@@ -1,6 +1,6 @@
 # emby-tit
 
-**Emby Missing TMDb & IMDb Finder (v1.5.4)**
+**Emby Missing TMDb & IMDb Finder (v1.5.5)**
 
 - **Download Latest Release (ZIP):** https://github.com/Sohag-Dev12/emby-tit/releases/latest/download/emby-tit.zip
 - **Releases Page:** https://github.com/Sohag-Dev12/emby-tit/releases
@@ -34,7 +34,9 @@ A lightweight local web tool and Python helper for **Emby Media Server** to find
   - `All Items (Show Everything)`
   - `Missing Both (No TMDb & No IMDb)` *(default)*
   - `Missing Either (No TMDb or No IMDb)`
-  - `Missing Metadata OR Missing Poster`
+  - `Missing Image + Title + All Info (No TMDb, IMDb, Overview & Poster)`
+  - `Missing Any (TMDb, IMDb, Poster, Overview or Messy Title)`
+  - `Missing Metadata OR Missing Poster` / `Messy / Uncleaned Title Only`
   - `Missing TMDb Only` / `Missing IMDb Only`
   - `Has IMDb, Missing TMDb` / `Has TMDb, Missing IMDb`
   - `Missing Poster Image Only` / `Missing Overview / Description`

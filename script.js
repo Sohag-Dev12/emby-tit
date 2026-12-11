@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.4) */
-const APP_VERSION = '1.5.4';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.5) */
+const APP_VERSION = '1.5.5';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -727,7 +727,8 @@ async function loadUpdatedItems() {
     ]);
     currentServerId = serverId;
 
-    const fieldsList = providerFilter === 'missing_overview'
+    const needsOverview = ['missing_overview', 'missing_all_info', 'missing_any_all'].includes(providerFilter);
+    const fieldsList = needsOverview
       ? 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,SeriesId,ImageTags,Overview'
       : 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,SeriesId,ImageTags';
 
@@ -770,10 +771,14 @@ async function loadUpdatedItems() {
       const { tmdb, imdb } = getProviders(item);
       const hasPrimary = Boolean(item.ImageTags && item.ImageTags.Primary);
       const hasOverview = Boolean((item.Overview || '').trim());
+      const messyTitle = isMessyTitle(item);
       if (providerFilter === 'all') return true;
       if (providerFilter === 'missing_both') return !tmdb && !imdb;
       if (providerFilter === 'missing_either') return !tmdb || !imdb;
+      if (providerFilter === 'missing_all_info') return !tmdb && !imdb && !hasPrimary && !hasOverview;
+      if (providerFilter === 'missing_any_all') return !tmdb || !imdb || !hasPrimary || !hasOverview || messyTitle;
       if (providerFilter === 'missing_any_or_img') return !tmdb || !imdb || !hasPrimary;
+      if (providerFilter === 'missing_messy_title') return messyTitle;
       if (providerFilter === 'missing_tmdb') return !tmdb;
       if (providerFilter === 'missing_imdb') return !imdb;
       if (providerFilter === 'missing_tmdb_has_imdb') return !tmdb && Boolean(imdb);
@@ -796,6 +801,25 @@ async function loadUpdatedItems() {
   } finally {
     btn.disabled = false;
   }
+}
+
+function isMessyTitle(item) {
+  const raw = (item.Name || '').trim();
+  if (!raw) return true;
+  if (/\b(?:1080p|720p|2160p|480p|4k|web-dl|webdl|webrip|hdrip|bluray|brrip|x264|x265|hevc|amzn|ddp?\d|s\d{1,2})\b/i.test(raw)) {
+    return true;
+  }
+  const parsed = parseTitleAndYear(raw, item.ProductionYear, item.Path);
+  return parsed.name !== raw;
+}
+
+function scanAllMoviesAndSeries() {
+  document.getElementById('librarySelect').value = '';
+  document.getElementById('parentIdInput').value = '';
+  document.getElementById('itemTypes').value = 'Movie,Series';
+  localStorage.setItem('emby_parent_id', '');
+  localStorage.setItem('emby_item_types', 'Movie,Series');
+  loadUpdatedItems();
 }
 
 async function scanEmbyServerLibrary() {

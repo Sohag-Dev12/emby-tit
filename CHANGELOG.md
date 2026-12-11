@@ -2,6 +2,17 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.3] - 2026-12-11
+
+### Fixed & Added
+- **Poster Display & Retry Fix (`img not show`):**
+  - Wrapped card posters in a fixed `.poster-wrap` container with a `No Poster` placeholder instead of hiding broken images permanently; added 1 automatic retry after 900ms, `SeriesId` fallback for episodes, `tag=` cache-busting, and removed CORS proxy wrapping from `<img>` tags.
+- **All-Source Image Search & 1-by-1 Auto Runner:**
+  - `server.py` (`search_all_images`) and `script.js` (`searchImagesHybrid`) now query **Emby RemoteImages**, **IMDb**, **TVMaze**, **iTunes/Apple**, **Bing Web Images** (multi-query), and **Wikipedia** concurrently (up to 40 results).
+  - Added `Referer` header support and `>= 800` byte validation on image downloads in `server.py`.
+  - `autoFindAndUpdate` now walks through up to 25 found image candidates **1 by 1** until one uploads cleanly and `ImageTags.Primary` is confirmed.
+  - Added **⚡ Try All Images 1-by-1 (Auto)** + **⏹ Stop** inside the **Web Img** modal (`tryAllModalImagesOneByOne`).
+
 ## [1.5.2] - 2026-12-11
 
 ### Fixed

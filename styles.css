@@ -1,4 +1,4 @@
-/* Emby Missing TMDb & IMDb Finder - Stylesheet (v1.5.2) */
+/* Emby Missing TMDb & IMDb Finder - Stylesheet (v1.5.3) */
 
 * {
   box-sizing: border-box;
@@ -334,13 +334,33 @@ button:disabled {
   border-color: #38bdf8;
 }
 
-.poster {
+.poster-wrap {
   width: 76px;
   height: 114px;
-  object-fit: cover;
   border-radius: 8px;
   background: #0f172a;
+  border: 1px solid #334155;
   flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.poster {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.poster-placeholder {
+  font-size: 0.7rem;
+  color: #64748b;
+  text-align: center;
+  padding: 4px;
+  line-height: 1.25;
 }
 
 .info {
@@ -612,6 +632,21 @@ button:disabled {
 .img-source {
   font-size: 0.72rem;
   color: #94a3b8;
+}
+
+.img-card.img-trying {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px #f59e0b;
+}
+
+.img-card.img-ok {
+  border-color: #10b981;
+  box-shadow: 0 0 0 1px #10b981;
+}
+
+.img-card.img-fail {
+  opacity: 0.55;
+  border-color: #ef4444;
 }
 
 @media (max-width: 900px) {

@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.2) */
-const APP_VERSION = '1.5.2';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.3) */
+const APP_VERSION = '1.5.3';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -10,6 +10,9 @@ let currentModalItem = null;
 let currentSearchMatches = [];
 let lastFilteredItems = [];
 let currentImageModalItem = null;
+let modalImageList = [];
+let modalImageBatchAbort = false;
+let modalImageBatchRunning = false;
 let backendAvailable = false;
 let backendVersion = '';
 let apiBaseUrl = '';
@@ -551,29 +554,76 @@ async function uploadLocalFileHybrid(itemId, imageType, dataUrl, mimeType) {
   return { ok: true };
 }
 
-async function searchImagesHybrid(query) {
+async function fetchEmbyRemoteImages(itemId) {
+  try {
+    const data = await embyFetchJson(
+      currentServerUrl,
+      currentApiKey,
+      `/emby/Items/${encodeURIComponent(itemId)}/RemoteImages?IncludeAllLanguages=true`
+    );
+    const list = [];
+    for (const img of (data && data.Images) || []) {
+      if (img && img.Url && (!img.Type || img.Type === 'Primary')) {
+        list.push({
+          url: img.Url,
+          source: `Emby (${img.ProviderName || 'Provider'})`,
+          title: img.Language ? `Emby ${img.ProviderName || ''} [${img.Language}]` : (img.ProviderName || '')
+        });
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+async function searchImagesHybrid(query, itemId = '') {
+  const remotePromise = itemId ? fetchEmbyRemoteImages(itemId) : Promise.resolve([]);
   if (backendAvailable) {
-    return localApiJson(`/api/search-images?q=${encodeURIComponent(query)}`);
+    const [embyImgs, webData] = await Promise.all([
+      remotePromise,
+      localApiJson(`/api/search-images?q=${encodeURIComponent(query)}`).catch(() => ({ images: [] }))
+    ]);
+    const combined = [];
+    const seen = new Set();
+    for (const img of [...embyImgs, ...(webData.images || [])]) {
+      if (img && img.url && !seen.has(img.url)) {
+        seen.add(img.url);
+        combined.push(img);
+      }
+    }
+    return { images: combined };
   }
   const cleanQ = query.replace(/\b(?:movie|web series|poster)\b/gi, '').trim() || query;
   const images = [];
   const seen = new Set();
-  const add = (url, source) => {
+  const add = (url, source, title = '') => {
     if (url && !seen.has(url)) {
       seen.add(url);
-      images.push({ url, source });
+      images.push({ url, source, title });
     }
   };
-  await Promise.all([
+  const [embyImgs] = await Promise.all([
+    remotePromise,
     fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(cleanQ)}`)
       .then(r => r.json())
-      .then(list => (list || []).slice(0, 6).forEach(x => add(x.show && x.show.image && (x.show.image.original || x.show.image.medium), 'TVMaze')))
+      .then(list => (list || []).slice(0, 6).forEach(x => add(x.show && x.show.image && (x.show.image.original || x.show.image.medium), 'TVMaze', x.show && x.show.name)))
+      .catch(() => {}),
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanQ)}&limit=6`)
+      .then(r => r.json())
+      .then(d => (d.results || []).forEach(r => add(r.artworkUrl100 ? r.artworkUrl100.replace(/\d+x\d+bb/, '600x600bb') : '', 'iTunes/Apple', r.trackName || r.collectionName)))
       .catch(() => {}),
     fetch(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQ)}&gsrlimit=6&prop=pageimages&pithumbsize=900&format=json&origin=*`)
       .then(r => r.json())
-      .then(d => Object.values((d.query && d.query.pages) || {}).forEach(p => add(p.thumbnail && p.thumbnail.source, 'Wikipedia')))
+      .then(d => Object.values((d.query && d.query.pages) || {}).forEach(p => add(p.thumbnail && p.thumbnail.source, 'Wikipedia', p.title)))
       .catch(() => {})
   ]);
+  for (const img of embyImgs.reverse()) {
+    if (!seen.has(img.url)) {
+      seen.add(img.url);
+      images.unshift(img);
+    }
+  }
   return { images };
 }
 
@@ -665,8 +715,8 @@ async function loadUpdatedItems() {
     currentServerId = serverId;
 
     const fieldsList = providerFilter === 'missing_overview'
-      ? 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,ImageTags,Overview'
-      : 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,ImageTags';
+      ? 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,SeriesId,ImageTags,Overview'
+      : 'ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ParentId,SeriesId,ImageTags';
 
     const params = new URLSearchParams({
       Recursive: 'true',
@@ -785,6 +835,32 @@ function onLibraryChange() {
   }
 }
 
+function getItemPosterSrc(item) {
+  const tag = (item.ImageTags && item.ImageTags.Primary) ? `&tag=${encodeURIComponent(item.ImageTags.Primary)}` : `&t=${Date.now()}`;
+  const targetId = (item.ImageTags && item.ImageTags.Primary) ? item.Id : (item.SeriesId || item.Id);
+  return `${currentServerUrl}/emby/Items/${encodeURIComponent(targetId)}/Images/Primary?maxWidth=180&api_key=${encodeURIComponent(currentApiKey)}${tag}`;
+}
+
+function handlePosterLoad(imgEl) {
+  imgEl.style.display = 'block';
+  const ph = imgEl.nextElementSibling;
+  if (ph) ph.style.display = 'none';
+}
+
+function handlePosterError(imgEl, itemId, seriesId = '') {
+  if (imgEl.dataset.retried !== '1') {
+    imgEl.dataset.retried = '1';
+    setTimeout(() => {
+      const targetId = seriesId || itemId;
+      imgEl.src = `${currentServerUrl}/emby/Items/${encodeURIComponent(targetId)}/Images/Primary?maxWidth=180&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`;
+    }, 900);
+    return;
+  }
+  imgEl.style.display = 'none';
+  const ph = imgEl.nextElementSibling;
+  if (ph) ph.style.display = 'block';
+}
+
 function renderFiltered(elapsedSec = '') {
   const statusEl = document.getElementById('status');
   const resultsEl = document.getElementById('results');
@@ -834,7 +910,8 @@ function renderFiltered(elapsedSec = '') {
     const updatedAt = item.DateLastSaved
       ? new Date(item.DateLastSaved).toLocaleString()
       : 'N/A';
-    const posterUrl = buildEmbyTargetUrl(`${currentServerUrl}/emby/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxWidth=160&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`);
+    const posterUrl = getItemPosterSrc(item);
+    const seriesIdEsc = escapeHtml(item.SeriesId || '');
     const embyItemUrl = `${currentServerUrl}/web/index.html#!/item?id=${encodeURIComponent(item.Id)}${currentServerId ? `&serverId=${encodeURIComponent(currentServerId)}` : ''}`;
     const ratingHtml = item.CommunityRating
       ? `<span class="badge rating">★ ${Number(item.CommunityRating).toFixed(1)}</span>`
@@ -849,7 +926,10 @@ function renderFiltered(elapsedSec = '') {
 
     return `
       <div class="item" id="card-${safeId}">
-        <img class="poster" id="poster-${safeId}" src="${posterUrl}" alt="" onerror="this.style.visibility='hidden'" />
+        <div class="poster-wrap">
+          <img class="poster" id="poster-${safeId}" src="${posterUrl}" alt="" onload="handlePosterLoad(this)" onerror="handlePosterError(this, '${safeId}', '${seriesIdEsc}')" />
+          <div class="poster-placeholder" style="display:none;">No Poster</div>
+        </div>
         <div class="info">
           <div class="title" id="title-${safeId}"><span class="item-index">#${idx + 1}</span>${escapeHtml(item.Name)} (${escapeHtml(item.ProductionYear || 'N/A')})</div>
           <div class="meta">${escapeHtml(item.Type)} • ID: ${safeId} • Saved: ${escapeHtml(updatedAt)}</div>
@@ -981,7 +1061,7 @@ async function reloadSingleItemCard(itemId, waitMs = 1500) {
     const data = await embyFetchJson(
       currentServerUrl,
       currentApiKey,
-      `/emby/Items?Ids=${encodeURIComponent(itemId)}&Fields=ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,ImageTags`
+      `/emby/Items?Ids=${encodeURIComponent(itemId)}&Fields=ProviderIds,Path,ProductionYear,DateLastSaved,CommunityRating,SeriesId,ImageTags`
     );
     const updated = (data.Items || [])[0];
     if (!updated) return null;
@@ -1001,8 +1081,11 @@ async function reloadSingleItemCard(itemId, waitMs = 1500) {
       titleEl.innerHTML = `${idxHtml}${escapeHtml(updated.Name)} (${escapeHtml(updated.ProductionYear || 'N/A')})`;
     }
     if (posterEl) {
-      posterEl.style.visibility = 'visible';
-      posterEl.src = buildEmbyTargetUrl(`${currentServerUrl}/emby/Items/${encodeURIComponent(itemId)}/Images/Primary?maxWidth=160&api_key=${encodeURIComponent(currentApiKey)}&t=${Date.now()}`);
+      posterEl.dataset.retried = '0';
+      posterEl.style.display = 'block';
+      const ph = posterEl.nextElementSibling;
+      if (ph) ph.style.display = 'none';
+      posterEl.src = getItemPosterSrc(updated);
     }
     if (badgesEl) {
       const embyItemUrl = `${currentServerUrl}/web/index.html#!/item?id=${encodeURIComponent(updated.Id)}${currentServerId ? `&serverId=${encodeURIComponent(currentServerId)}` : ''}`;
@@ -1093,8 +1176,8 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
 
     if (!hasPrimary || noMovieDbMatch) {
       setItemStatus(itemId, noMovieDbMatch
-        ? `Not in Movie DB — searching web for "${cleanName}" title & poster...`
-        : `Poster missing — searching web images for "${desiredTitle}"...`);
+        ? `Not in Movie DB — searching all sources for "${cleanName}" title & poster...`
+        : `Poster missing — searching all image sources for "${desiredTitle}"...`);
 
       const candidates = [];
       const seenUrls = new Set();
@@ -1110,12 +1193,10 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
         for (const p of webMeta.posters) addCandidate(p.url, webMeta.title || '');
       }
 
-      if (noMovieDbMatch || candidates.length < 3 || !hasPrimary) {
-        const imgQuery = `${desiredTitle} ${searchYear || ''} ${searchHint || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
-        const imgData = await searchImagesHybrid(imgQuery).catch(() => ({ images: [] }));
-        for (const img of (imgData.images || [])) {
-          addCandidate(img.url, img.title || '');
-        }
+      const imgQuery = `${desiredTitle} ${searchYear || ''} ${searchHint || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
+      const imgData = await searchImagesHybrid(imgQuery, item.Id).catch(() => ({ images: [] }));
+      for (const img of (imgData.images || [])) {
+        addCandidate(img.url, img.title || '');
       }
 
       if (noMovieDbMatch && candidates.length > 0) {
@@ -1134,8 +1215,11 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
         }
       }
 
-      if (!hasPrimary) {
-        for (const img of candidates.slice(0, 6)) {
+      if (!hasPrimary && candidates.length > 0) {
+        const maxTry = Math.min(candidates.length, 25);
+        for (let i = 0; i < maxTry; i++) {
+          const img = candidates[i];
+          setItemStatus(itemId, `Trying image ${i + 1}/${maxTry} 1-by-1...`);
           try {
             await uploadImageUrlHybrid(item.Id, 'Primary', img.url);
             uploadedWebImg = true;
@@ -1147,7 +1231,7 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       }
 
       if (uploadedWebImg || updatedWebTitleInfo) {
-        updated = await reloadSingleItemCard(itemId, 350);
+        updated = await reloadSingleItemCard(itemId, 600);
         hasPrimary = Boolean(updated && updated.ImageTags && updated.ImageTags.Primary);
       }
     }
@@ -1485,14 +1569,66 @@ function openImageModal(itemId) {
 }
 
 function closeImageModal() {
+  modalImageBatchAbort = true;
   document.getElementById('imageModal').classList.remove('open');
   currentImageModalItem = null;
+}
+
+function stopModalImagesOneByOne() {
+  modalImageBatchAbort = true;
+  document.getElementById('stopModalImgsBtn').disabled = true;
+}
+
+async function tryAllModalImagesOneByOne() {
+  if (!currentImageModalItem || !modalImageList.length || modalImageBatchRunning) return;
+  const item = currentImageModalItem;
+  const statusEl = document.getElementById('imageModalStatus');
+  const tryBtn = document.getElementById('tryAllModalImgsBtn');
+  const stopBtn = document.getElementById('stopModalImgsBtn');
+
+  modalImageBatchRunning = true;
+  modalImageBatchAbort = false;
+  tryBtn.disabled = true;
+  stopBtn.style.display = 'inline-block';
+  stopBtn.disabled = false;
+
+  let succeeded = false;
+  for (let i = 0; i < modalImageList.length; i++) {
+    if (modalImageBatchAbort || !currentImageModalItem) break;
+    const card = document.getElementById(`modal-img-card-${i}`);
+    if (card) card.className = 'img-card img-trying';
+    statusEl.className = 'status';
+    statusEl.textContent = `Trying image ${i + 1} / ${modalImageList.length} 1-by-1 (${modalImageList[i].source || 'Web'})...`;
+
+    try {
+      await uploadImageUrlHybrid(item.Id, 'Primary', modalImageList[i].url);
+      if (card) card.className = 'img-card img-ok';
+      await reloadSingleItemCard(item.Id, 600);
+      setItemStatus(item.Id, `Poster uploaded (#${i + 1} from ${modalImageList[i].source || 'Web'})!`, 'ok');
+      statusEl.textContent = `Success! Image #${i + 1} uploaded and saved to Emby.`;
+      succeeded = true;
+      break;
+    } catch (err) {
+      if (card) card.className = 'img-card img-fail';
+      statusEl.textContent = `Image #${i + 1} failed (${err.message}), trying next...`;
+    }
+  }
+
+  if (!succeeded && !modalImageBatchAbort) {
+    statusEl.className = 'status error';
+    statusEl.textContent = 'Tried all images 1-by-1, none succeeded. Try searching a different title, Google Images, or Cinefreak.';
+  }
+
+  modalImageBatchRunning = false;
+  tryBtn.disabled = false;
+  stopBtn.style.display = 'none';
 }
 
 async function runWebImageSearch() {
   const q = document.getElementById('imgSearchQuery').value.trim();
   const statusEl = document.getElementById('imageModalStatus');
   const gridEl = document.getElementById('imageResultsGrid');
+  const tryBtn = document.getElementById('tryAllModalImgsBtn');
   const gLink = document.getElementById('googleImagesLink');
   const cLink = document.getElementById('cinefreakLink');
   if (!q) return;
@@ -1504,28 +1640,33 @@ async function runWebImageSearch() {
     cLink.href = `https://cinefreak.net/?s=${encodeURIComponent(cleanQ)}`;
   }
 
+  modalImageList = [];
+  if (tryBtn) tryBtn.style.display = 'none';
   statusEl.className = 'status';
-  statusEl.textContent = `Searching web images for "${q}"...`;
+  statusEl.textContent = `Searching ALL image sources (Emby, IMDb, TVMaze, iTunes, Web, Wikipedia) for "${q}"...`;
   gridEl.innerHTML = '';
 
   try {
-    const data = await searchImagesHybrid(q);
+    const itemId = currentImageModalItem ? currentImageModalItem.Id : '';
+    const data = await searchImagesHybrid(q, itemId);
     const images = data.images || [];
+    modalImageList = images;
     if (!images.length) {
       statusEl.textContent = backendAvailable
-        ? 'No images found for this query. Try another search term, click Google Images, paste an Image URL, or upload a local file.'
-        : 'No images found in TVMaze/Wikipedia (Global Mode). Click "Google Images" to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
+        ? 'No images found for this query. Try another search term, click Google Images / Cinefreak, paste an Image URL, or upload a local file.'
+        : 'No images found in Emby/TVMaze/iTunes/Wikipedia (Global Mode). Click "Google Images" or "Cinefreak" to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
       return;
     }
-    statusEl.textContent = `Found ${images.length} web image(s). Click "Set Poster" or "Set Backdrop" to upload directly to Emby:`;
-    gridEl.innerHTML = images.map(img => {
+    if (tryBtn) tryBtn.style.display = 'inline-block';
+    statusEl.textContent = `Found ${images.length} image(s) from all sources. Click "Set Poster" or use "Try All Images 1-by-1 (Auto)":`;
+    gridEl.innerHTML = images.map((img, idx) => {
       const safeUrl = escapeHtml(img.url);
       const encoded = encodeURIComponent(img.url);
       const caption = img.title ? `<div class="img-source" title="${escapeHtml(img.title)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(img.title)}</div>` : '';
       return `
-        <div class="img-card">
+        <div class="img-card" id="modal-img-card-${idx}">
           <img src="${safeUrl}" alt="" loading="lazy" onerror="this.closest('.img-card').style.display='none'" />
-          <div class="img-source">${escapeHtml(img.source || 'Web')}</div>
+          <div class="img-source">#${idx + 1} • ${escapeHtml(img.source || 'Web')}</div>
           ${caption}
           <button class="btn-sm btn-auto" onclick="uploadImageUrlToEmby(decodeURIComponent('${encoded}'), 'Primary')">⬆ Set Poster</button>
           <button class="btn-sm btn-refresh" onclick="uploadImageUrlToEmby(decodeURIComponent('${encoded}'), 'Backdrop')">⬆ Set Backdrop</button>

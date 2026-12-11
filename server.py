@@ -13,19 +13,23 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.2"
+APP_VERSION = "1.5.3"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.2 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.3 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
 
-def http_get_bytes(url, headers=None, timeout=12):
+def http_get_bytes(url, headers=None, timeout=12, send_referer=False):
     safe_url = url.strip().replace(" ", "%20")
     req_headers = {"User-Agent": USER_AGENT}
+    if send_referer:
+        parsed = urllib.parse.urlparse(safe_url)
+        if parsed.scheme and parsed.netloc:
+            req_headers["Referer"] = f"{parsed.scheme}://{parsed.netloc}/"
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(safe_url, headers=req_headers)
@@ -246,9 +250,27 @@ def search_bing_images(query, limit=24):
     return urls
 
 
+def search_itunes_images(query):
+    clean_q = re.sub(r"\b(?:movie|web series|tv series|poster)\b", "", query, flags=re.I).strip() or query
+    results = []
+    try:
+        url = f"https://itunes.apple.com/search?term={urllib.parse.quote(clean_q)}&limit=8"
+        data = http_get_json(url, headers={"User-Agent": WIKI_UA}, timeout=8)
+        for r in data.get("results", []):
+            art = r.get("artworkUrl100") or r.get("artworkUrl60") or ""
+            if art:
+                hi_res = re.sub(r"\d+x\d+bb", "600x600bb", art)
+                title = r.get("trackName") or r.get("collectionName") or ""
+                results.append({"url": hi_res, "title": title, "source": "iTunes/Apple"})
+    except Exception:
+        pass
+    return results
+
+
 def search_all_images(query):
     results = []
     seen = set()
+    clean_q = re.sub(r"\b(?:movie|web series|tv series|poster)\b", "", query, flags=re.I).strip() or query
 
     def add_item(url, source, title=""):
         if not url or url in seen:
@@ -256,18 +278,31 @@ def search_all_images(query):
         seen.add(url)
         results.append({"url": url, "source": source, "title": title})
 
-    for item in search_imdb_suggest(query):
-        add_item(item.get("poster_url"), "IMDb", item.get("title", ""))
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_imdb = pool.submit(search_imdb_suggest, clean_q)
+        f_bing1 = pool.submit(search_bing_images, query, 28)
+        f_bing2 = pool.submit(search_bing_images, f"{clean_q} poster", 15) if clean_q.lower() != query.lower() else None
+        f_tvmaze = pool.submit(search_tvmaze, clean_q)
+        f_itunes = pool.submit(search_itunes_images, clean_q)
+        f_wiki = pool.submit(search_wikipedia_wikidata, clean_q)
 
-    for item in search_bing_images(query):
-        add_item(item.get("url"), item.get("source"), item.get("title", ""))
-
-    for item in search_wikipedia_wikidata(query):
-        add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
+        for item in f_imdb.result():
+            add_item(item.get("poster_url"), "IMDb", item.get("title", ""))
+        for item in f_tvmaze.result():
+            add_item(item.get("poster_url"), "TVMaze", item.get("title", ""))
+        for item in f_itunes.result():
+            add_item(item.get("url"), item.get("source"), item.get("title", ""))
+        for item in f_bing1.result():
+            add_item(item.get("url"), item.get("source"), item.get("title", ""))
+        if f_bing2:
+            for item in f_bing2.result():
+                add_item(item.get("url"), item.get("source"), item.get("title", ""))
+        for item in f_wiki.result():
+            add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
 
     # Prioritize JPEG/PNG images ahead of WebP/SVG URLs
     results.sort(key=lambda r: 1 if ".webp" in r["url"].lower() else 0)
-    return results[:30]
+    return results[:40]
 
 
 def lookup_metadata(name, year="", media_type="Series", hint=""):
@@ -513,13 +548,13 @@ class AppHandler(SimpleHTTPRequestHandler):
                     raw_bytes = base64.b64decode(base64_input)
                     mime = detect_image_mime(raw_bytes, mime_input)
                 elif image_url:
-                    raw_bytes, resp_ct, _ = http_get_bytes(image_url, timeout=15)
+                    raw_bytes, resp_ct, _ = http_get_bytes(image_url, timeout=15, send_referer=True)
                     mime = detect_image_mime(raw_bytes, resp_ct)
                 else:
                     self.send_json(400, {"error": "Provide imageUrl or base64Data"})
                     return
 
-                if not mime:
+                if not mime or len(raw_bytes) < 800:
                     self.send_json(400, {"error": "Downloaded URL did not return a valid image (JPEG/PNG/WebP/GIF)"})
                     return
 

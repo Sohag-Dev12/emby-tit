@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.6.2"
+APP_VERSION = "1.6.3"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.6.2 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.6.3 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -1045,6 +1045,10 @@ class AppHandler(SimpleHTTPRequestHandler):
                 item_id = (payload.get("itemId") or "").strip()
                 meta_mode = (payload.get("metaMode") or "FullRefresh").strip()
                 img_mode = (payload.get("imgMode") or "FullRefresh").strip()
+                if meta_mode.lower() in ("", "none"):
+                    meta_mode = "Default"
+                if img_mode.lower() in ("", "none"):
+                    img_mode = "Default"
                 replace_meta = str(payload.get("replaceMeta") or "true").lower()
                 replace_images = str(payload.get("replaceImages") or "true").lower()
 

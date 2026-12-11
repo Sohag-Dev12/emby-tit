@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.6.2) */
-const APP_VERSION = '1.6.2';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.6.3) */
+const APP_VERSION = '1.6.3';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -332,7 +332,8 @@ async function embyFetchJson(serverUrl, apiKey, pathAndQuery) {
   const rawUrl = `${serverUrl}${pathAndQuery}${separator}api_key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(buildEmbyTargetUrl(rawUrl));
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} (${res.statusText || 'Request failed'})`);
+    const errText = (await res.text().catch(() => '')).trim();
+    throw new Error(`HTTP ${res.status} (${errText || res.statusText || 'Request failed'})`);
   }
   return res.json();
 }
@@ -347,7 +348,8 @@ async function embyPost(serverUrl, apiKey, pathAndQuery, bodyObj = null) {
   }
   const res = await fetch(buildEmbyTargetUrl(rawUrl), options);
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} (${res.statusText || 'Request failed'})`);
+    const errText = (await res.text().catch(() => '')).trim();
+    throw new Error(`HTTP ${res.status} (${errText || res.statusText || 'Request failed'})`);
   }
   const text = await res.text();
   if (!text) return null;
@@ -1316,7 +1318,7 @@ function getRefreshConfig() {
     return {
       mode,
       label: 'Replace Images Only',
-      metaMode: 'None',
+      metaMode: 'Default',
       imgMode: 'FullRefresh',
       replaceMeta: 'false',
       replaceImages: 'true',
@@ -1331,7 +1333,7 @@ function getRefreshConfig() {
       mode,
       label: 'Replace Metadata Only',
       metaMode: 'FullRefresh',
-      imgMode: 'None',
+      imgMode: 'Default',
       replaceMeta: 'true',
       replaceImages: 'false',
       wantMeta: true,

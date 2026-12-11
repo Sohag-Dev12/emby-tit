@@ -2,6 +2,11 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.6.3] - 2026-12-11
+
+### Fixed
+- **Refresh Mode HTTP 400 Bad Request (`script.js`, `server.py`):** Emby 4.10.3.0 rejects `MetadataRefreshMode=None` / `ImageRefreshMode=None` (`Requested value 'None' was not found.`). Switched `images_only` and `metadata_only` to valid `Default` on the kept side, sanitized `"None"` -> `"Default"` inside `server.py` `/api/emby-refresh`, and updated `embyPost()` / `embyFetchJson()` to display exact Emby error bodies.
+
 ## [1.6.2] - 2026-12-11
 
 ### Fixed

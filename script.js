@@ -1684,7 +1684,7 @@ async function runWebImageSearch() {
   }
   if (cLink && currentImageModalItem) {
     const cleanQ = parseTitleAndYear(currentImageModalItem.Name, currentImageModalItem.ProductionYear, currentImageModalItem.Path).name;
-    cLink.href = `https://cinefreak.net/?s=${encodeURIComponent(cleanQ)}`;
+    cLink.href = `https://cinefreak.ch/?s=${encodeURIComponent(cleanQ)}`;
   }
 
   modalImageList = [];

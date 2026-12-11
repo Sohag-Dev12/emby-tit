@@ -10,6 +10,7 @@ All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in thi
   - `Missing Image + Title + All Info (No TMDb, IMDb, Overview & Poster)`
   - `Missing Any (TMDb, IMDb, Poster, Overview or Messy Title)`
   - `Messy / Uncleaned Title Only` (`isMessyTitle`)
+- Updated the **🎬 Cinefreak** search shortcut in the **Web Img** modal to `https://cinefreak.ch/?s=...`.
 
 ## [1.5.4] - 2026-12-11
 

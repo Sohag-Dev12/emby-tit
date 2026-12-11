@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.6"
+APP_VERSION = "1.5.7"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.6 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.7 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -622,7 +622,11 @@ class AppHandler(SimpleHTTPRequestHandler):
                     raw_bytes = base64.b64decode(base64_input)
                     mime = detect_image_mime(raw_bytes, mime_input)
                 elif image_url:
-                    raw_bytes, resp_ct, _ = http_get_bytes(image_url, timeout=15, send_referer=True)
+                    try:
+                        extra_hdrs = {"Referer": "https://cinefreak.ch/"} if "cineimg.xyz" in image_url.lower() else None
+                        raw_bytes, resp_ct, _ = http_get_bytes(image_url, headers=extra_hdrs, timeout=18, send_referer=(extra_hdrs is None))
+                    except Exception:
+                        raw_bytes, resp_ct, _ = http_get_bytes(image_url, timeout=18, send_referer=False)
                     mime = detect_image_mime(raw_bytes, resp_ct)
                 else:
                     self.send_json(400, {"error": "Provide imageUrl or base64Data"})

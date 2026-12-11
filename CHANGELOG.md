@@ -2,6 +2,11 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.7] - 2026-12-11
+
+### Added
+- Added `Referer: https://cinefreak.ch/` + no-referer fallback when downloading direct image URLs in `server.py` `/api/upload-image` (supports pasted `https://cineimg.xyz/images/...` poster links when reachable).
+
 ## [1.5.6] - 2026-12-11
 
 ### Fixed

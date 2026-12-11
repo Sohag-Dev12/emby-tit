@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.6) */
-const APP_VERSION = '1.5.6';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.7) */
+const APP_VERSION = '1.5.7';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];

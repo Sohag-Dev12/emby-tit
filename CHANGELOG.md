@@ -10,6 +10,7 @@ All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in thi
   - Added `/RemoteImages/Download` fallback inside `server.py` `/api/upload-image` and direct CORS fetch-to-Base64 inside `script.js` Global Mode `uploadImageUrlHybrid`.
   - `autoFindAndUpdate` now builds a combined candidate list (Emby RemoteSearch `ImageUrl` + IMDb/TVMaze/Wikipedia posters + Bing Web Image Search) instead of stopping if `webMeta.posters` fails, and displays actual upload error reasons if all candidates fail.
   - Title (`Name`) updates now run reliably even when `webMeta` is found, and update `SortName`/`ForcedSortName` while unlocking `"Name"` in `LockedFields` on Emby `BaseItemDto`.
+- Added a direct **🎬 Cinefreak** search shortcut button alongside **🌐 Google Images** in the **Web Img** modal (`#cinefreakLink`).
 
 ## [1.5.1] - 2026-12-11
 

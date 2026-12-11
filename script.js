@@ -1494,9 +1494,14 @@ async function runWebImageSearch() {
   const statusEl = document.getElementById('imageModalStatus');
   const gridEl = document.getElementById('imageResultsGrid');
   const gLink = document.getElementById('googleImagesLink');
+  const cLink = document.getElementById('cinefreakLink');
   if (!q) return;
   if (gLink) {
     gLink.href = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
+  }
+  if (cLink && currentImageModalItem) {
+    const cleanQ = parseTitleAndYear(currentImageModalItem.Name, currentImageModalItem.ProductionYear, currentImageModalItem.Path).name;
+    cLink.href = `https://cinefreak.net/?s=${encodeURIComponent(cleanQ)}`;
   }
 
   statusEl.className = 'status';

@@ -249,7 +249,7 @@
         <h2 id="imageModalTitle">Web Image Search &amp; Upload to Emby</h2>
         <button class="btn-sm btn-refresh" onclick="closeImageModal()">✕ Close</button>
       </div>
-      <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">
+      <div class="modal-grid" style="grid-template-columns: 1fr auto auto auto;">
         <div>
           <label for="imgSearchQuery">Web / Google Image Search Query</label>
           <input id="imgSearchQuery" type="text" placeholder="e.g. 36 Ghanta bangla web series poster" onkeydown="if (event.key === 'Enter') runWebImageSearch()" />
@@ -259,6 +259,9 @@
         </div>
         <div style="display:flex; align-items:end;">
           <a id="googleImagesLink" class="btn-sm btn-identify" href="https://www.google.com/search?tbm=isch" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🌐 Google Images</a>
+        </div>
+        <div style="display:flex; align-items:end;">
+          <a id="cinefreakLink" class="btn-sm btn-refresh" href="https://cinefreak.net/" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🎬 Cinefreak</a>
         </div>
       </div>
       <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">

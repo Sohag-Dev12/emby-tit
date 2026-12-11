@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.5.1)</title>
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.5.2)</title>
   <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, or poster metadata. Auto-identify across Emby, IMDb, TVMaze, Wikipedia, and Wikidata, run parallel batch updates, and upload posters directly from web image search." />
   <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
   <meta name="author" content="Sohag-Dev12" />
@@ -45,7 +45,7 @@
   }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=1.5.1" />
+  <link rel="stylesheet" href="styles.css?v=1.5.2" />
 </head>
 <body>
   <div class="container">
@@ -56,7 +56,7 @@
       </div>
       <div class="header-actions">
         <span class="version-badge" id="modeBadge">Checking Mode...</span>
-        <span class="version-badge" id="appVersionBadge">v1.5.1</span>
+        <span class="version-badge" id="appVersionBadge">v1.5.2</span>
         <a class="btn-sm btn-refresh" href="global/index.html" style="text-decoration:none; color:#fff;">🌐 Global</a>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
@@ -285,7 +285,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.5.1)</h2>
+        <h2>Project Index &amp; Version History (v1.5.2)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -320,6 +320,7 @@
           <tr><th>Version</th><th>Highlights</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.5.2</strong></td><td>Fixed missing poster upload &amp; title updates: auto-converts WebP images to JPEG via Pillow, sorts JPEG/PNG ahead of WebP, adds <code>RemoteImages/Download</code> fallback, clears <code>LockedFields</code> on Name update, and always falls back to Web Image Search when earlier poster candidates fail.</td></tr>
           <tr><td><strong>v1.5.1</strong></td><td>Added Web/Google Search fallback when no Movie/TV DB match exists: cleans and updates Emby item Title, Year &amp; Overview from web search results + uploads the poster image, plus direct Google Images button in Web Img modal.</td></tr>
           <tr><td><strong>v1.5.0</strong></td><td>Added Hybrid Global + PC Local architecture (<code>global/</code> &amp; <code>pc-local/</code> folders), browser-direct Wikipedia/Wikidata/TVMaze fallback for GitHub Pages, CORS Proxy option, and CORS/Private-Network headers on <code>server.py</code>.</td></tr>
           <tr><td><strong>v1.4.0</strong></td><td>Added parallel Fast Batch Engine (1x/4x/8x), live progress bar + Stop button, Quick Scan, Scan Emby Library, Refresh Mode options (Full / Missing Only / Images Only / Metadata Only), and parallel backend lookup.</td></tr>
@@ -334,6 +335,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.5.1"></script>
+  <script src="script.js?v=1.5.2"></script>
 </body>
 </html>

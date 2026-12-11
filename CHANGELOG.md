@@ -2,6 +2,15 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.2] - 2026-12-11
+
+### Fixed
+- **Missing Image & Title Update Fixes:**
+  - Automatically converts `.webp`/`.gif` poster downloads to standard `image/jpeg` in `server.py` (`normalize_image_for_emby` using Pillow) and prioritizes JPEG/PNG URLs ahead of `.webp` in `search_all_images`.
+  - Added `/RemoteImages/Download` fallback inside `server.py` `/api/upload-image` and direct CORS fetch-to-Base64 inside `script.js` Global Mode `uploadImageUrlHybrid`.
+  - `autoFindAndUpdate` now builds a combined candidate list (Emby RemoteSearch `ImageUrl` + IMDb/TVMaze/Wikipedia posters + Bing Web Image Search) instead of stopping if `webMeta.posters` fails, and displays actual upload error reasons if all candidates fail.
+  - Title (`Name`) updates now run reliably even when `webMeta` is found, and update `SortName`/`ForcedSortName` while unlocking `"Name"` in `LockedFields` on Emby `BaseItemDto`.
+
 ## [1.5.1] - 2026-12-11
 
 ### Added

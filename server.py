@@ -1,5 +1,6 @@
 import base64
 import html
+import io
 import json
 import os
 import re
@@ -12,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.5.2"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.1 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.2 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -58,6 +59,27 @@ def detect_image_mime(data, header_ct=""):
     if ct in ("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"):
         return "image/jpeg" if ct == "image/jpg" else ct
     return None
+
+
+def normalize_image_for_emby(raw_bytes, mime):
+    if mime in ("image/jpeg", "image/png"):
+        return raw_bytes, mime
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(raw_bytes))
+        if img.mode in ("RGBA", "LA", "P"):
+            bg = Image.new("RGB", img.size, (15, 23, 42))
+            if img.mode == "P":
+                img = img.convert("RGBA")
+            bg.paste(img, mask=img.split()[-1] if img.mode in ("RGBA", "LA") else None)
+            img = bg
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=92)
+        return out.getvalue(), "image/jpeg"
+    except Exception:
+        return raw_bytes, mime
 
 
 def search_imdb_suggest(query):
@@ -243,6 +265,8 @@ def search_all_images(query):
     for item in search_wikipedia_wikidata(query):
         add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
 
+    # Prioritize JPEG/PNG images ahead of WebP/SVG URLs
+    results.sort(key=lambda r: 1 if ".webp" in r["url"].lower() else 0)
     return results[:30]
 
 
@@ -381,9 +405,11 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
     }
 
 
-def emby_request(url, method="GET", body=None, content_type=None, timeout=15):
+def emby_request(url, method="GET", body=None, content_type=None, timeout=15, api_key=None):
     headers = {}
     data = None
+    if api_key:
+        headers["X-Emby-Token"] = api_key
     if content_type:
         headers["Content-Type"] = content_type
     if body is not None:
@@ -497,12 +523,23 @@ class AppHandler(SimpleHTTPRequestHandler):
                     self.send_json(400, {"error": "Downloaded URL did not return a valid image (JPEG/PNG/WebP/GIF)"})
                     return
 
+                raw_bytes, mime = normalize_image_for_emby(raw_bytes, mime)
                 b64_str = base64.b64encode(raw_bytes).decode("ascii")
                 emby_url = (
                     f"{server_url}/emby/Items/{urllib.parse.quote(item_id)}/Images/"
                     f"{urllib.parse.quote(image_type)}?api_key={urllib.parse.quote(api_key)}"
                 )
-                status, _ = emby_request(emby_url, method="POST", body=b64_str, content_type=mime)
+                try:
+                    status, _ = emby_request(emby_url, method="POST", body=b64_str, content_type=mime, api_key=api_key)
+                except urllib.error.HTTPError as upload_err:
+                    if image_url:
+                        dl_url = (
+                            f"{server_url}/emby/Items/{urllib.parse.quote(item_id)}/RemoteImages/Download"
+                            f"?type={urllib.parse.quote(image_type)}&imageUrl={urllib.parse.quote(image_url)}&api_key={urllib.parse.quote(api_key)}"
+                        )
+                        status, _ = emby_request(dl_url, method="POST", api_key=api_key)
+                    else:
+                        raise upload_err
                 self.send_json(200, {"ok": True, "status": status, "mime": mime, "bytes": len(raw_bytes)})
             except urllib.error.HTTPError as e:
                 self.send_json(502, {"error": f"Remote or Emby HTTP {e.code}: {e.reason}"})
@@ -541,6 +578,12 @@ class AppHandler(SimpleHTTPRequestHandler):
                 changed = False
                 if new_name and (item_dto.get("Name") or "").strip() != new_name:
                     item_dto["Name"] = new_name
+                    if "SortName" in item_dto:
+                        item_dto["SortName"] = new_name
+                    if "ForcedSortName" in item_dto and item_dto.get("ForcedSortName"):
+                        item_dto["ForcedSortName"] = new_name
+                    if isinstance(item_dto.get("LockedFields"), list) and "Name" in item_dto["LockedFields"]:
+                        item_dto["LockedFields"] = [f for f in item_dto["LockedFields"] if f != "Name"]
                     changed = True
 
                 if overview and not (item_dto.get("Overview") or "").strip():
@@ -572,9 +615,10 @@ class AppHandler(SimpleHTTPRequestHandler):
                         method="POST",
                         body=json.dumps(item_dto),
                         content_type="application/json",
+                        api_key=api_key,
                     )
 
-                self.send_json(200, {"ok": True, "changed": changed, "providerIds": existing_pids})
+                self.send_json(200, {"ok": True, "changed": changed, "name": item_dto.get("Name"), "providerIds": existing_pids})
             except urllib.error.HTTPError as e:
                 err_body = e.read().decode("utf-8", errors="ignore")
                 self.send_json(502, {"error": f"Emby HTTP {e.code}: {err_body or e.reason}"})

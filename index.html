@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.5.9)</title>
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.6.0)</title>
   <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, TheTVDB, or poster metadata. Auto-identify across IMDb, TMDb, TheTVDB, and Google/Web Search fallback, run parallel batch updates, and upload posters directly." />
   <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
   <meta name="author" content="Sohag-Dev12" />
@@ -29,7 +29,7 @@
     "name": "emby-tit — Emby Missing TMDb & IMDb Finder",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, Linux, macOS, Web",
-    "softwareVersion": "1.5.9",
+    "softwareVersion": "1.6.0",
     "url": "https://sohag-dev12.github.io/emby-tit/",
     "codeRepository": "https://github.com/Sohag-Dev12/emby-tit",
     "author": {
@@ -45,7 +45,7 @@
   }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=1.5.9" />
+  <link rel="stylesheet" href="styles.css?v=1.6.0" />
 </head>
 <body>
   <div class="container">
@@ -56,7 +56,7 @@
       </div>
       <div class="header-actions">
         <span class="version-badge" id="modeBadge">Checking Mode...</span>
-        <span class="version-badge" id="appVersionBadge">v1.5.9</span>
+        <span class="version-badge" id="appVersionBadge">v1.6.0</span>
         <a class="btn-sm btn-refresh" href="global/index.html" style="text-decoration:none; color:#fff;">🌐 Global</a>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-refresh" onclick="openVersionModal()">📜 Version &amp; Index</button>
@@ -259,17 +259,24 @@
         <h2 id="imageModalTitle">Web Image Search &amp; Upload to Emby</h2>
         <button class="btn-sm btn-refresh" onclick="closeImageModal()">✕ Close</button>
       </div>
-      <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">
+      <div class="modal-grid" style="grid-template-columns: 1fr auto;">
         <div>
           <label for="imgSearchQuery">Web / Google Image Search Query</label>
-          <input id="imgSearchQuery" type="text" placeholder="e.g. 36 Ghanta bangla web series poster" onkeydown="if (event.key === 'Enter') runWebImageSearch()" />
+          <input id="imgSearchQuery" type="text" placeholder="e.g. 36 Ghanta bangla web series poster" oninput="updateImageSearchLinks()" onkeydown="if (event.key === 'Enter') runWebImageSearch()" />
         </div>
         <div style="display:flex; align-items:end;">
-          <button class="btn-sm btn-img" onclick="runWebImageSearch()">🔎 Search Web Images</button>
+          <button class="btn-sm btn-img" onclick="runWebImageSearch()">🔎 Search All Web Images</button>
         </div>
-        <div style="display:flex; align-items:end;">
-          <a id="googleImagesLink" class="btn-sm btn-identify" href="https://www.google.com/search?tbm=isch" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🌐 Google Images</a>
-        </div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px;">
+        <span style="font-size:0.78rem; color:#94a3b8; margin-right:4px;">Open in Web Search:</span>
+        <a id="googleImagesLink" class="btn-sm btn-identify" href="https://www.google.com/search?tbm=isch" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🌐 Google Images</a>
+        <a id="bingImagesLink" class="btn-sm btn-refresh" href="https://www.bing.com/images/search" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🔷 Bing Images</a>
+        <a id="ddgImagesLink" class="btn-sm btn-refresh" href="https://duckduckgo.com/?iax=images&amp;ia=images" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🦆 DuckDuckGo</a>
+        <a id="yandexImagesLink" class="btn-sm btn-refresh" href="https://yandex.com/images/search" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🖼️ Yandex Images</a>
+        <a id="imdbSearchLink" class="btn-sm btn-refresh" href="https://www.imdb.com/find/" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">⭐ IMDb</a>
+        <a id="tmdbSearchLink" class="btn-sm btn-refresh" href="https://www.themoviedb.org/search" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">🎬 TMDb</a>
+        <a id="tvdbSearchLink" class="btn-sm btn-refresh" href="https://www.thetvdb.com/search" target="_blank" rel="noopener" style="text-decoration:none; color:#fff;">📺 TheTVDB</a>
       </div>
       <div class="modal-grid" style="grid-template-columns: 1fr auto auto;">
         <div>
@@ -301,7 +308,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.5.9)</h2>
+        <h2>Project Index &amp; Version History (v1.6.0)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -336,6 +343,7 @@
           <tr><th>Version</th><th>Highlights</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.6.0</strong></td><td>Expanded <strong>Web Image Search</strong> modal with live quick-open links for <strong>Google Images</strong>, <strong>Bing Images</strong>, <strong>DuckDuckGo</strong>, <strong>Yandex Images</strong>, <strong>IMDb</strong>, <strong>TMDb</strong>, and <strong>TheTVDB</strong>, multi-query image aggregation (including TheTVDB banners &amp; IMDb queries), and faster 1-by-1 upload.</td></tr>
           <tr><td><strong>v1.5.9</strong></td><td>Fixed <strong>Refresh Mode</strong> across Emby <code>/Refresh</code>, <code>Auto Find &amp; Update</code>, and <code>Refresh</code> buttons: corrected <code>missing_only</code> to use <code>FullRefresh</code> without overwrite, added <code>None</code> on skipped sides for Images Only / Metadata Only, added <code>Scan for New &amp; Updated Files Only</code>, added <code>/api/emby-refresh</code> &amp; <code>forceReplace</code> backend support, and added post-refresh polling + missing-poster web fallback.</td></tr>
           <tr><td><strong>v1.5.8</strong></td><td>Fixed 2-stage metadata pipeline: Stage 1 searches <strong>IMDb</strong>, <strong>TMDb</strong>, and <strong>TheTVDB</strong> (<code>api4.thetvdb.com</code> + Wikidata <code>P4835</code>/<code>P12196</code> + Web DB bridge) and applies <code>Tvdb</code>/<code>Tmdb</code>/<code>Imdb</code> IDs; Stage 2 searches Google/Web to collect clean <strong>Original Title</strong>, Year &amp; Poster when DBs miss. Removed Cinefreak links and special cases.</td></tr>
           <tr><td><strong>v1.5.6</strong></td><td>Added backend version-mismatch warning banner when old <code>server.py</code> is still running, normalized <code>localhost</code> → <code>127.0.0.1</code> in Python requests, added short-title Bing fallback, and increased post-Apply delay before poster fallback so Emby refresh doesn't overwrite uploaded posters.</td></tr>
@@ -357,6 +365,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.5.9"></script>
+  <script src="script.js?v=1.6.0"></script>
 </body>
 </html>

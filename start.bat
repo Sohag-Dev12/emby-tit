@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 set "PORT=8765"
-set "APP_VERSION=1.5.9"
+set "APP_VERSION=1.6.0"
 title Emby Missing TMDb ^& IMDb Finder v%APP_VERSION%
 
 echo Stopping any old server on port %PORT%...

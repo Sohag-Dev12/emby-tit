@@ -2,6 +2,13 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.6.0] - 2026-12-11
+
+### Added
+- **Expanded Web Image Search & Quick Search Links (`index.html`, `script.js`, `server.py`):**
+  - Added live-synced **Open in Web Search** shortcuts in the **Web Img** modal (`updateImageSearchLinks()`) for **Google Images**, **Bing Images**, **DuckDuckGo Images**, **Yandex Images**, **IMDb**, **TMDb**, and **TheTVDB**.
+  - Expanded `server.py` `search_all_images()` to also collect **TheTVDB Banners**, extra `Web / IMDb Index` image results (up to 50 images total), and folder region hints in `openImageModal()`.
+
 ## [1.5.9] - 2026-12-11
 
 ### Fixed

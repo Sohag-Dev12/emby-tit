@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.9"
+APP_VERSION = "1.6.0"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.9 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.6.0 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -278,6 +278,9 @@ def search_thetvdb(query, hits_per_page=15):
             poster = (h.get("poster") or h.get("image_url") or h.get("image") or "").strip()
             if "/missing/" in poster.lower():
                 poster = ""
+            banner = (h.get("banner") or "").strip()
+            if "/missing/" in banner.lower() or banner == poster:
+                banner = ""
             aliases = [t for t in ([eng_title, raw_title] + (h.get("aliases") or [])) if isinstance(t, str) and t.strip()]
             results.append({
                 "source": "TheTVDB",
@@ -291,6 +294,7 @@ def search_thetvdb(query, hits_per_page=15):
                 "tmdb_id": tmdb_id,
                 "overview": (h.get("overview") or "").strip(),
                 "poster_url": poster,
+                "banner_url": banner,
             })
         return results
     except Exception:
@@ -396,11 +400,12 @@ def search_all_images(query):
         seen.add(url)
         results.append({"url": url, "source": source, "title": title})
 
-    with ThreadPoolExecutor(max_workers=7) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         f_imdb = pool.submit(search_imdb_suggest, primary_q)
-        f_tvdb = pool.submit(search_thetvdb, primary_q, 10)
+        f_tvdb = pool.submit(search_thetvdb, primary_q, 12)
         f_bing1 = pool.submit(search_bing_images, query, 28)
-        f_bing2 = pool.submit(search_bing_images, f"{primary_q} poster", 18) if primary_q.lower() != query.lower() else None
+        f_bing2 = pool.submit(search_bing_images, f"{primary_q} poster", 20) if primary_q.lower() != query.lower() else None
+        f_bing_imdb = pool.submit(search_bing_images, f"{primary_q} imdb", 12)
         f_tvmaze = pool.submit(search_tvmaze, primary_q)
         f_itunes = pool.submit(search_itunes_images, primary_q)
         f_wiki = pool.submit(search_wikipedia_wikidata, primary_q, "Series", primary_q)
@@ -412,17 +417,21 @@ def search_all_images(query):
             titles = item.get("all_titles") or [item.get("title", "")]
             if any(has_title_overlap(primary_q, t) for t in titles):
                 add_item(item.get("poster_url"), "TheTVDB", item.get("title", ""))
+                if item.get("banner_url"):
+                    add_item(item.get("banner_url"), "TheTVDB Banner", f"{item.get('title', '')} (Banner)")
         for item in f_tvmaze.result():
             if has_title_overlap(primary_q, item.get("title", "")):
                 add_item(item.get("poster_url"), "TVMaze", item.get("title", ""))
         for item in f_itunes.result():
             add_item(item.get("url"), item.get("source"), item.get("title", ""))
+        for item in f_bing_imdb.result():
+            add_item(item.get("url"), "Web / IMDb Index", item.get("title", ""))
         for item in f_bing1.result():
             add_item(item.get("url"), item.get("source"), item.get("title", ""))
         if f_bing2:
             for item in f_bing2.result():
                 add_item(item.get("url"), item.get("source"), item.get("title", ""))
-        if len(results) < 5:
+        if len(results) < 8:
             for item in search_bing_images(primary_q, 18):
                 add_item(item.get("url"), item.get("source"), item.get("title", ""))
         for item in f_wiki.result():
@@ -431,7 +440,7 @@ def search_all_images(query):
 
     # Prioritize JPEG/PNG images ahead of WebP/SVG URLs
     results.sort(key=lambda r: 1 if ".webp" in r["url"].lower() else 0)
-    return results[:40]
+    return results[:50]
 
 
 def extract_clean_original_title(raw_title, target_name=""):

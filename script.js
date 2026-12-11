@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.9) */
-const APP_VERSION = '1.5.9';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.6.0) */
+const APP_VERSION = '1.6.0';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -419,6 +419,7 @@ async function searchTheTvdbBrowser(name, year = '', mediaType = 'Series', hint 
       if (src.includes('themoviedb') && /^\d+$/.test(val) && !tmdbId) tmdbId = val;
     }
     const poster = (h.poster || h.image_url || h.image || '').trim();
+    const banner = (h.banner || '').trim();
     return {
       title: best.title,
       year: best.yVal,
@@ -426,7 +427,8 @@ async function searchTheTvdbBrowser(name, year = '', mediaType = 'Series', hint 
       tvdb_id: String(h.id || h.tvdb_id || ''),
       imdb_id: imdbId,
       tmdb_id: tmdbId,
-      poster_url: /\/missing\//i.test(poster) ? '' : poster
+      poster_url: /\/missing\//i.test(poster) ? '' : poster,
+      banner_url: (/\/missing\//i.test(banner) || banner === poster) ? '' : banner
     };
   } catch {
     return null;
@@ -744,7 +746,10 @@ async function searchImagesHybrid(query, itemId = '') {
   const [embyImgs] = await Promise.all([
     remotePromise,
     searchTheTvdbBrowser(cleanQ, '', 'Series', '')
-      .then(t => { if (t && t.poster_url) add(t.poster_url, 'TheTVDB', t.title); })
+      .then(t => {
+        if (t && t.poster_url) add(t.poster_url, 'TheTVDB', t.title);
+        if (t && t.banner_url) add(t.banner_url, 'TheTVDB Banner', `${t.title} (Banner)`);
+      })
       .catch(() => {}),
     fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(cleanQ)}`)
       .then(r => r.json())
@@ -1955,17 +1960,39 @@ async function forceApplyIdsFromModal() {
   }
 }
 
+function updateImageSearchLinks() {
+  const rawQ = (document.getElementById('imgSearchQuery') && document.getElementById('imgSearchQuery').value.trim()) || '';
+  const cleanTitle = rawQ
+    .replace(/\b(?:poster|backdrop|wallpaper|web series|tv series|movie)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim() || rawQ;
+  const links = {
+    googleImagesLink: `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(rawQ)}`,
+    bingImagesLink: `https://www.bing.com/images/search?q=${encodeURIComponent(rawQ)}`,
+    ddgImagesLink: `https://duckduckgo.com/?iax=images&ia=images&q=${encodeURIComponent(rawQ)}`,
+    yandexImagesLink: `https://yandex.com/images/search?text=${encodeURIComponent(rawQ)}`,
+    imdbSearchLink: `https://www.imdb.com/find/?q=${encodeURIComponent(cleanTitle)}`,
+    tmdbSearchLink: `https://www.themoviedb.org/search?query=${encodeURIComponent(cleanTitle)}`,
+    tvdbSearchLink: `https://www.thetvdb.com/search?query=${encodeURIComponent(cleanTitle)}`
+  };
+  for (const [id, url] of Object.entries(links)) {
+    const el = document.getElementById(id);
+    if (el) el.href = url;
+  }
+}
+
 function openImageModal(itemId) {
   const item = loadedItems.find(x => x.Id === itemId);
   if (!item) return;
   currentImageModalItem = item;
-  const parsed = parseTitleAndYear(item.Name, item.ProductionYear);
-  const q = `${parsed.name} ${parsed.year || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
+  const parsed = parseTitleAndYear(item.Name, item.ProductionYear, item.Path);
+  const q = `${parsed.name} ${parsed.year || ''} ${parsed.hint || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
   document.getElementById('imageModalTitle').textContent = `Web Image Search & Upload: ${item.Name}`;
   document.getElementById('imgSearchQuery').value = q;
   document.getElementById('directImgUrl').value = '';
   document.getElementById('localImgFile').value = '';
   document.getElementById('imageResultsGrid').innerHTML = '';
+  updateImageSearchLinks();
   document.getElementById('imageModal').classList.add('open');
   runWebImageSearch();
 }
@@ -2031,11 +2058,8 @@ async function runWebImageSearch() {
   const statusEl = document.getElementById('imageModalStatus');
   const gridEl = document.getElementById('imageResultsGrid');
   const tryBtn = document.getElementById('tryAllModalImgsBtn');
-  const gLink = document.getElementById('googleImagesLink');
   if (!q) return;
-  if (gLink) {
-    gLink.href = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
-  }
+  updateImageSearchLinks();
 
   modalImageList = [];
   if (tryBtn) tryBtn.style.display = 'none';
@@ -2050,8 +2074,8 @@ async function runWebImageSearch() {
     modalImageList = images;
     if (!images.length) {
       statusEl.textContent = backendAvailable
-        ? 'No images found for this query. Try another search term, click Google Images, paste an Image URL, or upload a local file.'
-        : 'No images found in Emby/TheTVDB/TVMaze/iTunes/Wikipedia (Global Mode). Click "Google Images" to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
+        ? 'No images found for this query. Try another search term, open Google/Bing/DuckDuckGo/Yandex/IMDb/TMDb/TheTVDB above, paste an Image URL, or upload a local file.'
+        : 'No images found in Emby/TheTVDB/TVMaze/iTunes/Wikipedia (Global Mode). Click Google/Bing/DuckDuckGo/Yandex/IMDb/TMDb/TheTVDB above to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
       return;
     }
     if (tryBtn) tryBtn.style.display = 'inline-block';

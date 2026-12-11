@@ -2,6 +2,13 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.6] - 2026-12-11
+
+### Fixed
+- Added an automatic **old `server.py` version-mismatch banner** in `script.js` (`checkBackendHealth`) so users immediately see when an older background `server.py` (like `v1.3.2`) is still running on port `8765` and needs `start.bat` restarted.
+- Normalized `http://localhost` to `http://127.0.0.1` in `server.py` `emby_request` to prevent Windows IPv6 `::1` delays/failures.
+- Added short-title Bing fallback (`searchImagesHybrid(desiredTitle)`) when long queries return zero results, and increased post-`RemoteSearch/Apply` wait before poster upload so Emby's background refresh does not overwrite newly uploaded posters.
+
 ## [1.5.5] - 2026-12-11
 
 ### Added

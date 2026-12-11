@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.5"
+APP_VERSION = "1.5.6"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.5 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.6 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -330,6 +330,9 @@ def search_all_images(query):
         if f_bing2:
             for item in f_bing2.result():
                 add_item(item.get("url"), item.get("source"), item.get("title", ""))
+        if len(results) < 5:
+            for item in search_bing_images(primary_q, 18):
+                add_item(item.get("url"), item.get("source"), item.get("title", ""))
         for item in f_wiki.result():
             if has_title_overlap(primary_q, item.get("title", "")):
                 add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
@@ -510,6 +513,8 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
 
 
 def emby_request(url, method="GET", body=None, content_type=None, timeout=15, api_key=None):
+    # Avoid Windows IPv6 ::1 resolution stalls for localhost Emby servers
+    safe_url = re.sub(r"^http://localhost(?=[/:])", "http://127.0.0.1", url, flags=re.I)
     headers = {}
     data = None
     if api_key:
@@ -518,13 +523,13 @@ def emby_request(url, method="GET", body=None, content_type=None, timeout=15, ap
         headers["Content-Type"] = content_type
     if body is not None:
         data = body if isinstance(body, bytes) else body.encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    req = urllib.request.Request(safe_url, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.status, resp.read()
 
 
 def get_emby_admin_user_id(server_url, api_key):
-    _, raw = emby_request(f"{server_url}/emby/Users?api_key={urllib.parse.quote(api_key)}")
+    _, raw = emby_request(f"{server_url}/emby/Users?api_key={urllib.parse.quote(api_key)}", api_key=api_key)
     users = json.loads(raw.decode("utf-8"))
     for u in users:
         if (u.get("Policy") or {}).get("IsAdministrator"):

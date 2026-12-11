@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.5) */
-const APP_VERSION = '1.5.5';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.6) */
+const APP_VERSION = '1.5.6';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -118,11 +118,16 @@ async function checkBackendHealth() {
 
   if (backendAvailable) {
     modeBadge.textContent = `💻 PC Local${backendVersion ? ` v${backendVersion}` : ''}`;
-    banner.classList.remove('show');
-    banner.innerHTML = '';
+    if (backendVersion && backendVersion !== APP_VERSION) {
+      banner.className = 'mode-info-banner show warn';
+      banner.innerHTML = `⚠️ <strong>Old helper running (server.py v${escapeHtml(backendVersion)} vs UI v${APP_VERSION})!</strong> Image upload &amp; title fixes require restarting <code>start.bat</code> (close old CMD window and run <code>start.bat</code>).`;
+    } else {
+      banner.className = 'mode-info-banner';
+      banner.innerHTML = '';
+    }
   } else {
     modeBadge.textContent = '🌐 Global Web Mode';
-    banner.classList.add('show');
+    banner.className = 'mode-info-banner show';
     banner.innerHTML = '🌐 <strong>Global Web Mode Active:</strong> Works directly from GitHub Pages using Emby API + Wikipedia/Wikidata/TVMaze (no Python needed). For Bing Web Image Search &amp; remote URL image proxy, run <code>pc-local/helper-only.bat</code> or <code>start.bat</code> on your PC.';
   }
   return backendAvailable;
@@ -1211,7 +1216,7 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       if (infoRes && infoRes.changed) updatedDirectInfo = true;
     }
 
-    let updated = await reloadSingleItemCard(itemId, batchMode ? 400 : 1200);
+    let updated = await reloadSingleItemCard(itemId, appliedDb ? (batchMode ? 1100 : 1500) : (batchMode ? 300 : 600));
     let hasPrimary = Boolean(updated && updated.ImageTags && updated.ImageTags.Primary);
     let uploadedWebImg = false;
     let updatedWebTitleInfo = updatedDirectInfo;
@@ -1242,6 +1247,12 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       const imgData = await searchImagesHybrid(imgQuery, item.Id).catch(() => ({ images: [] }));
       for (const img of (imgData.images || [])) {
         addCandidate(img.url, img.title || '');
+      }
+      if (candidates.length === 0 && desiredTitle !== imgQuery) {
+        const shortData = await searchImagesHybrid(desiredTitle, '').catch(() => ({ images: [] }));
+        for (const img of (shortData.images || [])) {
+          addCandidate(img.url, img.title || '');
+        }
       }
 
       const fallbackCleanTitle = (altNames && altNames[0]) || desiredTitle;

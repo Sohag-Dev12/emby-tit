@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0.."
 
 set "PORT=8765"
-set "APP_VERSION=1.5.3"
+set "APP_VERSION=1.5.4"
 title emby-tit PC Local Launcher v%APP_VERSION%
 
 echo Stopping any old server on port %PORT%...

@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0.."
 
 set "PORT=8765"
-set "APP_VERSION=1.5.3"
+set "APP_VERSION=1.5.4"
 title emby-tit PC Helper Backend v%APP_VERSION% (for GitHub Pages Global Mode)
 
 echo Stopping any old server on port %PORT%...

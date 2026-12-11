@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.3"
+APP_VERSION = "1.5.4"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.3 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.4 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -250,6 +250,33 @@ def search_bing_images(query, limit=24):
     return urls
 
 
+def norm_text(s):
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", (s or "").lower())).strip()
+
+
+def has_title_overlap(query_name, candidate_title):
+    q_words = [w for w in norm_text(query_name).split() if len(w) > 1]
+    c_words = set(norm_text(candidate_title).split())
+    if not q_words or not c_words:
+        return False
+    matches = sum(1 for w in q_words if w in c_words)
+    if len(q_words) == 1:
+        return matches == 1
+    return matches >= max(1, (len(q_words) + 1) // 2)
+
+
+def split_dual_titles(name):
+    raw = (name or "").strip()
+    parts = [raw]
+    for sep in (" - ", "-", "/", "|"):
+        if sep in raw:
+            for p in raw.split(sep):
+                clean_p = p.strip()
+                if len(clean_p) >= 2 and clean_p not in parts:
+                    parts.append(clean_p)
+    return parts
+
+
 def search_itunes_images(query):
     clean_q = re.sub(r"\b(?:movie|web series|tv series|poster)\b", "", query, flags=re.I).strip() or query
     results = []
@@ -257,10 +284,12 @@ def search_itunes_images(query):
         url = f"https://itunes.apple.com/search?term={urllib.parse.quote(clean_q)}&limit=8"
         data = http_get_json(url, headers={"User-Agent": WIKI_UA}, timeout=8)
         for r in data.get("results", []):
+            title = r.get("trackName") or r.get("collectionName") or ""
+            if not has_title_overlap(clean_q, title):
+                continue
             art = r.get("artworkUrl100") or r.get("artworkUrl60") or ""
             if art:
                 hi_res = re.sub(r"\d+x\d+bb", "600x600bb", art)
-                title = r.get("trackName") or r.get("collectionName") or ""
                 results.append({"url": hi_res, "title": title, "source": "iTunes/Apple"})
     except Exception:
         pass
@@ -271,6 +300,8 @@ def search_all_images(query):
     results = []
     seen = set()
     clean_q = re.sub(r"\b(?:movie|web series|tv series|poster)\b", "", query, flags=re.I).strip() or query
+    alt_parts = split_dual_titles(clean_q)
+    primary_q = alt_parts[1] if len(alt_parts) > 1 else clean_q
 
     def add_item(url, source, title=""):
         if not url or url in seen:
@@ -278,18 +309,20 @@ def search_all_images(query):
         seen.add(url)
         results.append({"url": url, "source": source, "title": title})
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        f_imdb = pool.submit(search_imdb_suggest, clean_q)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        f_imdb = pool.submit(search_imdb_suggest, primary_q)
         f_bing1 = pool.submit(search_bing_images, query, 28)
-        f_bing2 = pool.submit(search_bing_images, f"{clean_q} poster", 15) if clean_q.lower() != query.lower() else None
-        f_tvmaze = pool.submit(search_tvmaze, clean_q)
-        f_itunes = pool.submit(search_itunes_images, clean_q)
-        f_wiki = pool.submit(search_wikipedia_wikidata, clean_q)
+        f_bing2 = pool.submit(search_bing_images, f"{primary_q} poster", 18) if primary_q.lower() != query.lower() else None
+        f_tvmaze = pool.submit(search_tvmaze, primary_q)
+        f_itunes = pool.submit(search_itunes_images, primary_q)
+        f_wiki = pool.submit(search_wikipedia_wikidata, primary_q, "Series", primary_q)
 
         for item in f_imdb.result():
-            add_item(item.get("poster_url"), "IMDb", item.get("title", ""))
+            if has_title_overlap(primary_q, item.get("title", "")):
+                add_item(item.get("poster_url"), "IMDb", item.get("title", ""))
         for item in f_tvmaze.result():
-            add_item(item.get("poster_url"), "TVMaze", item.get("title", ""))
+            if has_title_overlap(primary_q, item.get("title", "")):
+                add_item(item.get("poster_url"), "TVMaze", item.get("title", ""))
         for item in f_itunes.result():
             add_item(item.get("url"), item.get("source"), item.get("title", ""))
         for item in f_bing1.result():
@@ -298,21 +331,29 @@ def search_all_images(query):
             for item in f_bing2.result():
                 add_item(item.get("url"), item.get("source"), item.get("title", ""))
         for item in f_wiki.result():
-            add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
+            if has_title_overlap(primary_q, item.get("title", "")):
+                add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
 
     # Prioritize JPEG/PNG images ahead of WebP/SVG URLs
     results.sort(key=lambda r: 1 if ".webp" in r["url"].lower() else 0)
     return results[:40]
 
 
-def lookup_metadata(name, year="", media_type="Series", hint=""):
+def _lookup_single_title(name, year="", media_type="Series", hint=""):
     query_with_year = f"{name} {year}".strip() if year else name
 
     def fetch_imdb():
-        hits = search_imdb_suggest(query_with_year)
-        if not hits and year:
-            hits = search_imdb_suggest(name)
-        return hits
+        with ThreadPoolExecutor(max_workers=2) as sub:
+            f_plain = sub.submit(search_imdb_suggest, name)
+            f_year = sub.submit(search_imdb_suggest, query_with_year) if year else None
+            seen_ids = set()
+            merged = []
+            for h in (f_plain.result() + (f_year.result() if f_year else [])):
+                iid = h.get("imdb_id")
+                if iid and iid not in seen_ids:
+                    seen_ids.add(iid)
+                    merged.append(h)
+            return merged
 
     def fetch_tvmaze():
         return search_tvmaze(name) if media_type != "Movie" else []
@@ -335,6 +376,12 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
                     hits.append(wh)
             if any(w.get("score", 0) >= 14 and (w.get("imdb_id") or w.get("tmdb_id")) for w in hits):
                 break
+        if not hits or max((w.get("score", 0) for w in hits), default=0) < 10:
+            if name not in wiki_queries[:2]:
+                for wh in search_wikipedia_wikidata(name, media_type=media_type, match_name=name, hint=hint):
+                    if wh["title"] not in seen_titles:
+                        seen_titles.add(wh["title"])
+                        hits.append(wh)
         return hits
 
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -345,17 +392,23 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
         tvmaze_hits = f_tvmaze.result()
         wiki_hits = f_wiki.result()
 
+    wiki_hits = [w for w in wiki_hits if has_title_overlap(name, w.get("title", ""))]
     wiki_hits.sort(key=lambda w: w.get("score", 0), reverse=True)
-    target_lower = name.lower().strip()
+    target_norm = norm_text(name)
 
     def score_imdb(h):
-        score = 0
-        title_l = (h.get("title") or "").lower()
+        title_raw = h.get("title") or ""
+        title_norm = norm_text(title_raw)
         kind_l = (h.get("kind") or "").lower()
-        if title_l == target_lower or title_l.startswith(f"{target_lower}:"):
-            score += 6
-        elif target_lower in title_l or title_l in target_lower:
-            score += 2
+        if not has_title_overlap(name, title_raw):
+            return -50
+        score = 0
+        if title_norm == target_norm:
+            score += 14
+        elif title_norm.startswith(f"{target_norm} "):
+            score += 9
+        elif target_norm in title_norm or title_norm in target_norm:
+            score += 4
         if year and h.get("year") and str(h["year"]) == str(year):
             score += 4
         if media_type == "Series" and "series" in kind_l:
@@ -370,25 +423,25 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
 
     best_imdb = None
     best_imdb_score = -999
-    if imdb_hits:
-        scored_imdb = sorted(((score_imdb(h), h) for h in imdb_hits), key=lambda x: x[0], reverse=True)
+    valid_imdb_hits = [h for h in imdb_hits if has_title_overlap(name, h.get("title", ""))]
+    if valid_imdb_hits:
+        scored_imdb = sorted(((score_imdb(h), h) for h in valid_imdb_hits), key=lambda x: x[0], reverse=True)
         best_imdb_score, best_imdb = scored_imdb[0]
 
-    target_lower = name.lower().strip()
     best_tvmaze = None
     for tm in tvmaze_hits:
-        tm_title = (tm.get("title") or "").lower()
-        if tm_title == target_lower or tm_title.startswith(f"{target_lower}:") or tm_title.startswith(f"{target_lower} ("):
+        tm_norm = norm_text(tm.get("title") or "")
+        if tm_norm == target_norm or tm_norm.startswith(f"{target_norm} "):
             best_tvmaze = tm
             break
     best_wiki = wiki_hits[0] if wiki_hits else None
 
     wiki_strong = bool(best_wiki and best_wiki.get("score", 0) >= 12 and (best_wiki.get("imdb_id") or best_wiki.get("tmdb_id")))
-    if wiki_strong and best_imdb_score < 8:
+    if wiki_strong and best_imdb_score < 14:
         imdb_id = best_wiki.get("imdb_id") or (best_imdb and best_imdb.get("imdb_id")) or ""
     else:
         imdb_id = (
-            (best_imdb and best_imdb.get("imdb_id") if best_imdb_score >= 5 else "")
+            (best_imdb and best_imdb.get("imdb_id") if best_imdb_score >= 8 else "")
             or (best_wiki and best_wiki.get("imdb_id"))
             or (best_tvmaze and best_tvmaze.get("imdb_id"))
             or (best_imdb and best_imdb.get("imdb_id"))
@@ -414,7 +467,7 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
         or (best_tvmaze and best_tvmaze.get("year"))
         or None
     )
-    canonical_title = (imdb_exact and imdb_exact.get("title")) or ""
+    canonical_title = (imdb_exact and imdb_exact.get("title")) or (best_wiki and re.sub(r"\s*\([^)]+\)\s*$", "", best_wiki.get("title", ""))) or ""
     genres = (best_tvmaze and best_tvmaze.get("genres")) or []
 
     posters = []
@@ -428,6 +481,7 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
             seen.add(src[0])
             posters.append({"url": src[0], "source": src[1]})
 
+    match_quality = max(best_imdb_score if best_imdb else 0, best_wiki.get("score", 0) if best_wiki else 0)
     return {
         "imdb_id": imdb_id,
         "tmdb_id": tmdb_id,
@@ -436,8 +490,23 @@ def lookup_metadata(name, year="", media_type="Series", hint=""):
         "overview": overview,
         "genres": genres,
         "posters": posters,
-        "imdb_candidates": ([imdb_exact] if imdb_exact else []) + [h for h in imdb_hits[:4] if not imdb_exact or h.get("imdb_id") != imdb_id],
+        "imdb_candidates": ([imdb_exact] if imdb_exact else []) + [h for h in valid_imdb_hits[:4] if not imdb_exact or h.get("imdb_id") != imdb_id],
+        "_score": match_quality + (6 if (imdb_id and tmdb_id) else (3 if imdb_id else 0)),
     }
+
+
+def lookup_metadata(name, year="", media_type="Series", hint=""):
+    candidates = split_dual_titles(name)
+    best_res = None
+    for cand in candidates:
+        res = _lookup_single_title(cand, year=year, media_type=media_type, hint=hint)
+        if best_res is None or res["_score"] > best_res["_score"]:
+            best_res = res
+        if best_res["_score"] >= 18 and best_res.get("imdb_id"):
+            break
+    if best_res:
+        best_res.pop("_score", None)
+    return best_res or {"imdb_id": "", "tmdb_id": "", "title": "", "year": None, "overview": "", "genres": [], "posters": [], "imdb_candidates": []}
 
 
 def emby_request(url, method="GET", body=None, content_type=None, timeout=15, api_key=None):

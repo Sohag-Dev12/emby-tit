@@ -2,6 +2,15 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.4] - 2026-12-11
+
+### Fixed
+- **Dual/Hyphenated & Dubbed-Year Titles (e.g. `Mr. Queen-Jonab Rani (2023) S01`):**
+  - Added `split_dual_titles` in `server.py` and `altNames` splitting in `script.js` so dual/translated titles joined by `-`, `/`, or `|` are searched individually across Emby `RemoteSearch`, IMDb, TVMaze, Wikipedia/Wikidata, and image search.
+  - Added `has_title_overlap` word-overlap filtering across IMDb Suggest, Wikipedia/Wikidata, TVMaze, and iTunes/Apple search to eliminate unrelated false matches (e.g. `Queen Charlotte` or `Love on a Branch Line`).
+  - `lookup_metadata` now searches IMDb Suggest both with and without dubbed release years and scores exact normalized titles highest—resolving `Mr. Queen-Jonab Rani (2023) S01` cleanly to **`Mr. Queen`** (`tt13400006`, TMDb `108261`, `2020`).
+  - Updated `autoFindAndUpdate` to always clean/apply the title even when no image candidates exist.
+
 ## [1.5.3] - 2026-12-11
 
 ### Fixed & Added

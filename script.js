@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.3) */
-const APP_VERSION = '1.5.3';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.4) */
+const APP_VERSION = '1.5.4';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -246,8 +246,8 @@ function parseTitleAndYear(rawTitle, productionYear = '', itemPath = '') {
     /\b(?:1080p|720p|2160p|480p|4k|uhd|hdr|sdr|web-dl|webdl|webrip|hdrip|bluray|brrip|dvdrip|hdtv|amzn|amazon|nf|netflix|dsnp|hotstar|hs|hmax|atvp|zee5|sonyliv|hoichoi|chorki|binge|x264|x265|h264|h265|hevc|aac|ac3|eac3|atmos|dts|10bit|8bit|dual(?:\s*audio)?|multi(?:\s*audio)?|esubs?|msubs?|subbed|s\d{1,2}(?:e\d{1,2})?|season\s*\d+|bangla|hindi|bengali|english|tamil|telugu|malayalam|korean|japanese|turkish|dubbed|complete|proper|repack|remastered|extended|unrated)\b/gi,
     ' '
   );
-  // Strip trailing release group tags like "-1918" or "-YTS"
-  text = text.replace(/-[a-z0-9]{2,12}\s*$/i, ' ');
+  // Strip trailing numeric/scene release group tags like "-1918" or "-YTS" without stripping dual-language titles
+  text = text.replace(/-(?:\d{3,5}|rarbg|yts|yify|ntb|flux|galaxytv|ethel|cakes|tepes|evo|sparks|tigole|qxr|psa|pahe|cmrg|syncopy)\s*$/i, ' ');
 
   let detectedYear = productionYear ? String(productionYear) : '';
   const yearMatch = text.match(/(?:^|\s|\()((?:19|20)\d{2})(?:\)|\s|$)/);
@@ -258,8 +258,21 @@ function parseTitleAndYear(rawTitle, productionYear = '', itemPath = '') {
   }
 
   text = text.replace(/\s+-\s*$/, '').replace(/\s+/g, ' ').trim();
+  const finalName = text || String(rawTitle || '').trim();
+  const altNames = [];
+  for (const sep of [' - ', '-', '/', '|']) {
+    if (finalName.includes(sep)) {
+      for (const part of finalName.split(sep)) {
+        const cleanPart = part.trim();
+        if (cleanPart.length >= 2 && cleanPart !== finalName && !altNames.includes(cleanPart)) {
+          altNames.push(cleanPart);
+        }
+      }
+    }
+  }
   return {
-    name: text || String(rawTitle || '').trim(),
+    name: finalName,
+    altNames,
     year: detectedYear,
     hint
   };
@@ -967,7 +980,7 @@ function getRemoteSearchPath(itemType) {
   return itemType === 'Movie' ? '/emby/Items/RemoteSearch/Movie' : '/emby/Items/RemoteSearch/Series';
 }
 
-async function searchRemoteProviders(item, name, year, tmdbId = '', imdbId = '') {
+async function searchRemoteProviders(item, name, year, tmdbId = '', imdbId = '', altNames = []) {
   const endpoint = getRemoteSearchPath(item.Type);
   const queryOnce = async (searchName, useYear) => {
     const searchInfo = { Name: searchName };
@@ -993,6 +1006,13 @@ async function searchRemoteProviders(item, name, year, tmdbId = '', imdbId = '')
     results = await queryOnce(ampName, true);
     if (!results.length && year) {
       results = await queryOnce(ampName, false);
+    }
+  }
+  if (!results.length && Array.isArray(altNames)) {
+    for (const alt of altNames) {
+      results = await queryOnce(alt, true);
+      if (!results.length && year) results = await queryOnce(alt, false);
+      if (results.length) break;
     }
   }
   return results;
@@ -1111,13 +1131,14 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
   if (!item) return false;
   const parsed = parseTitleAndYear(item.Name, item.ProductionYear, item.Path);
   const cleanName = parsed.name;
+  const altNames = parsed.altNames || [];
   const searchYear = parsed.year;
   const searchHint = parsed.hint;
 
   setItemStatus(itemId, `Checking Emby DB & web databases for "${cleanName}"${searchYear ? ` (${searchYear})` : ''}${searchHint ? ` [${searchHint}]` : ''}...`);
   try {
     const [embyResults, webMeta] = await Promise.all([
-      searchRemoteProviders(item, cleanName, searchYear).catch(() => []),
+      searchRemoteProviders(item, cleanName, searchYear, '', '', altNames).catch(() => []),
       lookupMetadataHybrid(cleanName, searchYear, item.Type, searchHint).catch(() => null)
     ]);
 
@@ -1148,7 +1169,7 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
       appliedDb = true;
     }
 
-    const desiredTitle = (webMeta && webMeta.title) || (bestEmby && bestEmby.Name) || cleanName;
+    const desiredTitle = (webMeta && webMeta.title) || (bestEmby && bestEmby.Name) || (altNames[0] || cleanName);
     const rawLooksMessy = (item.Name || '').trim() !== cleanName;
     let updatedDirectInfo = false;
 
@@ -1199,15 +1220,16 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
         addCandidate(img.url, img.title || '');
       }
 
-      if (noMovieDbMatch && candidates.length > 0) {
-        const topCaption = (candidates[0].title || '').trim();
+      const fallbackCleanTitle = (altNames && altNames[0]) || desiredTitle;
+      if (noMovieDbMatch) {
+        const topCaption = (candidates[0] && candidates[0].title) ? candidates[0].title.trim() : '';
         const capYearMatch = topCaption.match(/\b((?:19|20)\d{2})\b/);
         const fallbackYear = searchYear ? Number(searchYear) : (capYearMatch ? Number(capYearMatch[1]) : null);
         const fallbackOverview = (webMeta && webMeta.overview) || topCaption || '';
-        const titleChanged = (item.Name || '').trim() !== desiredTitle;
+        const titleChanged = (item.Name || '').trim() !== fallbackCleanTitle;
         if (titleChanged || fallbackOverview || fallbackYear) {
           const infoRes = await updateItemInfoHybrid(item.Id, {
-            name: desiredTitle,
+            name: fallbackCleanTitle,
             overview: fallbackOverview,
             year: fallbackYear
           }).catch(() => null);
@@ -1415,9 +1437,10 @@ async function runModalSearch() {
 
   try {
     const queryName = name || currentModalItem.Name;
+    const modalAlt = parseTitleAndYear(queryName, year, currentModalItem.Path).altNames || [];
     const hint = extractRegionHint(currentModalItem.Name, currentModalItem.Path);
     const [embyResults, webMeta] = await Promise.all([
-      searchRemoteProviders(currentModalItem, queryName, year, tmdbId, imdbId).catch(() => []),
+      searchRemoteProviders(currentModalItem, queryName, year, tmdbId, imdbId, modalAlt).catch(() => []),
       lookupMetadataHybrid(queryName, year, currentModalItem.Type, hint).catch(() => null)
     ]);
 

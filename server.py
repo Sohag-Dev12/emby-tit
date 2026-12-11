@@ -13,12 +13,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.8"
+APP_VERSION = "1.5.9"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.8 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.9 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -1019,6 +1019,38 @@ class AppHandler(SimpleHTTPRequestHandler):
                 self.send_json(500, {"error": str(e)})
             return
 
+        if parsed.path == "/api/emby-refresh":
+            try:
+                payload = self.read_json_body()
+                server_url = (payload.get("serverUrl") or "").rstrip("/")
+                api_key = (payload.get("apiKey") or "").strip()
+                item_id = (payload.get("itemId") or "").strip()
+                meta_mode = (payload.get("metaMode") or "FullRefresh").strip()
+                img_mode = (payload.get("imgMode") or "FullRefresh").strip()
+                replace_meta = str(payload.get("replaceMeta") or "true").lower()
+                replace_images = str(payload.get("replaceImages") or "true").lower()
+
+                if not server_url or not api_key or not item_id:
+                    self.send_json(400, {"error": "Missing serverUrl, apiKey, or itemId"})
+                    return
+
+                refresh_url = (
+                    f"{server_url}/emby/Items/{urllib.parse.quote(item_id)}/Refresh"
+                    f"?Recursive=true&MetadataRefreshMode={urllib.parse.quote(meta_mode)}"
+                    f"&ImageRefreshMode={urllib.parse.quote(img_mode)}"
+                    f"&ReplaceAllMetadata={urllib.parse.quote(replace_meta)}"
+                    f"&ReplaceAllImages={urllib.parse.quote(replace_images)}"
+                    f"&api_key={urllib.parse.quote(api_key)}"
+                )
+                status, _ = emby_request(refresh_url, method="POST", api_key=api_key)
+                self.send_json(200, {"ok": True, "status": status})
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="ignore")
+                self.send_json(502, {"error": f"Emby HTTP {e.code}: {err_body or e.reason}"})
+            except Exception as e:
+                self.send_json(500, {"error": str(e)})
+            return
+
         if parsed.path == "/api/update-item-info":
             try:
                 payload = self.read_json_body()
@@ -1030,6 +1062,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                 year = payload.get("year")
                 provider_ids = payload.get("providerIds") or {}
                 genres = payload.get("genres") or []
+                force_replace = bool(payload.get("forceReplace", False))
 
                 if not server_url or not api_key or not item_id:
                     self.send_json(400, {"error": "Missing serverUrl, apiKey, or itemId"})
@@ -1058,27 +1091,32 @@ class AppHandler(SimpleHTTPRequestHandler):
                         item_dto["LockedFields"] = [f for f in item_dto["LockedFields"] if f != "Name"]
                     changed = True
 
-                if overview and not (item_dto.get("Overview") or "").strip():
-                    item_dto["Overview"] = overview
-                    changed = True
-
-                if year and not item_dto.get("ProductionYear"):
-                    try:
-                        item_dto["ProductionYear"] = int(year)
+                if overview and (force_replace or not (item_dto.get("Overview") or "").strip()):
+                    if (item_dto.get("Overview") or "").strip() != overview:
+                        item_dto["Overview"] = overview
                         changed = True
+
+                if year and (force_replace or not item_dto.get("ProductionYear")):
+                    try:
+                        y_int = int(year)
+                        if item_dto.get("ProductionYear") != y_int:
+                            item_dto["ProductionYear"] = y_int
+                            changed = True
                     except ValueError:
                         pass
 
                 existing_pids = item_dto.get("ProviderIds") or {}
                 for k, v in provider_ids.items():
-                    if v and not existing_pids.get(k):
-                        existing_pids[k] = str(v)
-                        changed = True
+                    if v and (force_replace or not existing_pids.get(k)):
+                        if existing_pids.get(k) != str(v):
+                            existing_pids[k] = str(v)
+                            changed = True
                 item_dto["ProviderIds"] = existing_pids
 
-                if genres and not item_dto.get("Genres"):
-                    item_dto["Genres"] = list(genres)
-                    changed = True
+                if genres and (force_replace or not item_dto.get("Genres")):
+                    if list(item_dto.get("Genres") or []) != list(genres):
+                        item_dto["Genres"] = list(genres)
+                        changed = True
 
                 if changed:
                     post_url = f"{server_url}/emby/Items/{urllib.parse.quote(item_id)}?api_key={urllib.parse.quote(api_key)}"

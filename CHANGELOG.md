@@ -2,6 +2,16 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.9] - 2026-12-11
+
+### Fixed
+- **Refresh Mode (`script.js`, `server.py`, `index.html`):**
+  - Fixed `missing_only` to pass `MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh&ReplaceAllMetadata=false&ReplaceAllImages=false` (so Emby actually queries providers for missing fields instead of doing a basic file check).
+  - Set skipped refresh side to `None` in `images_only` (`MetadataRefreshMode=None`) and `metadata_only` (`ImageRefreshMode=None`) so Emby never overwrites kept fields/artwork.
+  - Added `scan_files` (**Scan for New & Updated Files Only**) option plus live mode description (`#refreshModeHint`) and validated `emby_refresh_mode` `localStorage` loading.
+  - Made `autoFindAndUpdate`, `applyMatchAndRefresh`, `updateItemInfoHybrid`, and `/api/update-item-info` (`forceReplace`) strictly follow the active Refresh Mode (`images_only` preserves metadata, `metadata_only` preserves posters, `full` replaces outdated values, `missing_only` fills missing values only).
+  - Added `POST /api/emby-refresh` backend fallback in `server.py`, post-refresh polling (`waitForRefreshResult`), and automatic web/DB poster fallback inside `refreshItemOnly` when `wantImages` is enabled and no poster exists.
+
 ## [1.5.8] - 2026-12-11
 
 ### Changed

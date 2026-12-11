@@ -1,6 +1,6 @@
 # emby-tit
 
-**Emby Missing TMDb & IMDb Finder (v1.5.8)**
+**Emby Missing TMDb & IMDb Finder (v1.5.9)**
 
 - **Download Latest Release (ZIP):** https://github.com/Sohag-Dev12/emby-tit/releases/latest/download/emby-tit.zip
 - **Releases Page:** https://github.com/Sohag-Dev12/emby-tit/releases

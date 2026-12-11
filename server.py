@@ -12,12 +12,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.5.0 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.5.1 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -202,11 +202,23 @@ def search_bing_images(query, limit=24):
         url = f"https://www.bing.com/images/async?q={q}&first=1&count={limit}&adlt=off"
         raw, _, _ = http_get_bytes(url, headers={"Accept-Language": "en-US,en;q=0.9"}, timeout=10)
         text = raw.decode("utf-8", errors="ignore")
-        for match in re.findall(r"murl&quot;:&quot;(https?://[^&]+?)&quot;", text):
-            clean = html.unescape(match).strip()
-            if clean not in seen:
+        for meta_raw in re.findall(r'm="(\{[^}]+\})"', text):
+            meta_str = html.unescape(meta_raw)
+            murl_m = re.search(r'"murl":"([^"]+)"', meta_str)
+            if not murl_m:
+                continue
+            clean = murl_m.group(1).strip()
+            if clean and clean not in seen:
                 seen.add(clean)
-                urls.append({"url": clean, "source": "Web Image Search"})
+                t_m = re.search(r'"t":"([^"]+)"', meta_str)
+                title_txt = t_m.group(1).strip() if t_m else ""
+                urls.append({"url": clean, "title": title_txt, "source": "Web Image Search"})
+        if not urls:
+            for match in re.findall(r"murl&quot;:&quot;(https?://[^&]+?)&quot;", text):
+                clean = html.unescape(match).strip()
+                if clean not in seen:
+                    seen.add(clean)
+                    urls.append({"url": clean, "title": "", "source": "Web Image Search"})
     except Exception:
         pass
     return urls
@@ -216,20 +228,20 @@ def search_all_images(query):
     results = []
     seen = set()
 
-    def add_item(url, source):
+    def add_item(url, source, title=""):
         if not url or url in seen:
             return
         seen.add(url)
-        results.append({"url": url, "source": source})
+        results.append({"url": url, "source": source, "title": title})
 
     for item in search_imdb_suggest(query):
-        add_item(item.get("poster_url"), "IMDb")
+        add_item(item.get("poster_url"), "IMDb", item.get("title", ""))
 
     for item in search_bing_images(query):
-        add_item(item.get("url"), item.get("source"))
+        add_item(item.get("url"), item.get("source"), item.get("title", ""))
 
     for item in search_wikipedia_wikidata(query):
-        add_item(item.get("poster_url"), "Wikipedia")
+        add_item(item.get("poster_url"), "Wikipedia", item.get("title", ""))
 
     return results[:30]
 
@@ -504,6 +516,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                 server_url = (payload.get("serverUrl") or "").rstrip("/")
                 api_key = (payload.get("apiKey") or "").strip()
                 item_id = (payload.get("itemId") or "").strip()
+                new_name = (payload.get("name") or "").strip()
                 overview = (payload.get("overview") or "").strip()
                 year = payload.get("year")
                 provider_ids = payload.get("providerIds") or {}
@@ -526,6 +539,10 @@ class AppHandler(SimpleHTTPRequestHandler):
                 item_dto = json.loads(raw_item.decode("utf-8"))
 
                 changed = False
+                if new_name and (item_dto.get("Name") or "").strip() != new_name:
+                    item_dto["Name"] = new_name
+                    changed = True
+
                 if overview and not (item_dto.get("Overview") or "").strip():
                     item_dto["Overview"] = overview
                     changed = True

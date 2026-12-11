@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.5.0) */
-const APP_VERSION = '1.5.0';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.5.1) */
+const APP_VERSION = '1.5.1';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -433,7 +433,7 @@ async function lookupMetadataHybrid(name, year, mediaType, hint) {
   return globalLookupMetadata(name, year, mediaType, hint);
 }
 
-async function updateItemInfoHybrid(itemId, { overview = '', year = null, genres = [], providerIds = {} }) {
+async function updateItemInfoHybrid(itemId, { name = '', overview = '', year = null, genres = [], providerIds = {} }) {
   if (backendAvailable) {
     try {
       return await localApiJson('/api/update-item-info', {
@@ -443,6 +443,7 @@ async function updateItemInfoHybrid(itemId, { overview = '', year = null, genres
           serverUrl: currentServerUrl,
           apiKey: currentApiKey,
           itemId,
+          name,
           overview,
           year,
           genres,
@@ -457,6 +458,7 @@ async function updateItemInfoHybrid(itemId, { overview = '', year = null, genres
   if (!admin || !admin.Id) return null;
   const dto = await embyFetchJson(currentServerUrl, currentApiKey, `/emby/Users/${encodeURIComponent(admin.Id)}/Items/${encodeURIComponent(itemId)}`);
   let changed = false;
+  if (name && (dto.Name || '').trim() !== name.trim()) { dto.Name = name.trim(); changed = true; }
   if (overview && !(dto.Overview || '').trim()) { dto.Overview = overview; changed = true; }
   if (year && !dto.ProductionYear) { dto.ProductionYear = Number(year); changed = true; }
   const pids = dto.ProviderIds || {};
@@ -1051,40 +1053,65 @@ async function autoFindAndUpdate(itemId, batchMode = false) {
     let updated = await reloadSingleItemCard(itemId, batchMode ? 300 : 1200);
     const hasPrimary = Boolean(updated && updated.ImageTags && updated.ImageTags.Primary);
     let uploadedWebImg = false;
+    let updatedWebTitleInfo = false;
 
-    if (!hasPrimary) {
-      setItemStatus(itemId, `Searching web images for "${cleanName}" poster...`);
+    const noMovieDbMatch = !appliedDb && (!webMeta || (!webMeta.tmdb_id && !webMeta.imdb_id));
+
+    if (!hasPrimary || noMovieDbMatch) {
+      setItemStatus(itemId, noMovieDbMatch
+        ? `Not in Movie DB — searching web for "${cleanName}" title & poster...`
+        : `Searching web images for "${cleanName}" poster...`);
       let webImages = [];
-      if (webMeta && webMeta.posters && webMeta.posters.length > 0) {
+      if (webMeta && webMeta.posters && webMeta.posters.length > 0 && !noMovieDbMatch) {
         webImages = webMeta.posters;
       } else {
-        const imgQuery = `${cleanName} ${searchYear || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
+        const imgQuery = `${cleanName} ${searchYear || ''} ${searchHint || ''} ${item.Type === 'Movie' ? 'movie' : 'web series'} poster`.replace(/\s+/g, ' ').trim();
         const imgData = await searchImagesHybrid(imgQuery).catch(() => ({ images: [] }));
         webImages = imgData.images || [];
       }
 
-      for (const img of webImages.slice(0, 4)) {
-        try {
-          await uploadImageUrlHybrid(item.Id, 'Primary', img.url);
-          uploadedWebImg = true;
-          break;
-        } catch {
-          // Try next candidate image
+      if (noMovieDbMatch) {
+        const topCaption = (webImages[0] && webImages[0].title) ? webImages[0].title.trim() : '';
+        const capYearMatch = topCaption.match(/\b((?:19|20)\d{2})\b/);
+        const fallbackYear = searchYear ? Number(searchYear) : (capYearMatch ? Number(capYearMatch[1]) : null);
+        const fallbackOverview = (webMeta && webMeta.overview) || topCaption || '';
+        const titleChanged = (item.Name || '').trim() !== cleanName;
+        if (titleChanged || fallbackOverview || fallbackYear) {
+          const infoRes = await updateItemInfoHybrid(item.Id, {
+            name: cleanName,
+            overview: fallbackOverview,
+            year: fallbackYear
+          }).catch(() => null);
+          if (infoRes && infoRes.changed) updatedWebTitleInfo = true;
         }
       }
-      if (uploadedWebImg) {
+
+      if (!hasPrimary) {
+        for (const img of webImages.slice(0, 5)) {
+          try {
+            await uploadImageUrlHybrid(item.Id, 'Primary', img.url);
+            uploadedWebImg = true;
+            break;
+          } catch {
+            // Try next candidate image
+          }
+        }
+      }
+
+      if (uploadedWebImg || updatedWebTitleInfo) {
         updated = await reloadSingleItemCard(itemId, 200);
       }
     }
 
     const { tmdb, imdb } = getProviders(updated || {});
-    if (appliedDb || uploadedWebImg || tmdb || imdb || (webMeta && webMeta.overview)) {
+    if (appliedDb || uploadedWebImg || updatedWebTitleInfo || tmdb || imdb || (webMeta && webMeta.overview)) {
       const parts = [];
       if (tmdb) parts.push(`TMDb:${tmdb}`);
       if (imdb) parts.push(`IMDb:${imdb}`);
+      if (updatedWebTitleInfo) parts.push('Title & Info Updated');
       if (uploadedWebImg) parts.push('Web Poster Uploaded');
       else if (appliedDb) parts.push('DB Info & Img Updated');
-      else parts.push('Info Updated');
+      else if (!updatedWebTitleInfo) parts.push('Info Updated');
       setItemStatus(itemId, `Updated! ${parts.join(' • ')}`, 'ok');
       const cardEl = document.getElementById(`card-${itemId}`);
       if (cardEl) {
@@ -1410,7 +1437,11 @@ async function runWebImageSearch() {
   const q = document.getElementById('imgSearchQuery').value.trim();
   const statusEl = document.getElementById('imageModalStatus');
   const gridEl = document.getElementById('imageResultsGrid');
+  const gLink = document.getElementById('googleImagesLink');
   if (!q) return;
+  if (gLink) {
+    gLink.href = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
+  }
 
   statusEl.className = 'status';
   statusEl.textContent = `Searching web images for "${q}"...`;
@@ -1421,18 +1452,20 @@ async function runWebImageSearch() {
     const images = data.images || [];
     if (!images.length) {
       statusEl.textContent = backendAvailable
-        ? 'No images found for this query. Try another search term, paste an Image URL, or upload a local file.'
-        : 'No images found in TVMaze/Wikipedia (Global Mode). Paste a direct Image URL, upload a local file, or run pc-local/helper-only.bat for Bing Web Image Search.';
+        ? 'No images found for this query. Try another search term, click Google Images, paste an Image URL, or upload a local file.'
+        : 'No images found in TVMaze/Wikipedia (Global Mode). Click "Google Images" to copy an image URL, upload a local file, or run pc-local/helper-only.bat.';
       return;
     }
     statusEl.textContent = `Found ${images.length} web image(s). Click "Set Poster" or "Set Backdrop" to upload directly to Emby:`;
     gridEl.innerHTML = images.map(img => {
       const safeUrl = escapeHtml(img.url);
       const encoded = encodeURIComponent(img.url);
+      const caption = img.title ? `<div class="img-source" title="${escapeHtml(img.title)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(img.title)}</div>` : '';
       return `
         <div class="img-card">
           <img src="${safeUrl}" alt="" loading="lazy" onerror="this.closest('.img-card').style.display='none'" />
           <div class="img-source">${escapeHtml(img.source || 'Web')}</div>
+          ${caption}
           <button class="btn-sm btn-auto" onclick="uploadImageUrlToEmby(decodeURIComponent('${encoded}'), 'Primary')">⬆ Set Poster</button>
           <button class="btn-sm btn-refresh" onclick="uploadImageUrlToEmby(decodeURIComponent('${encoded}'), 'Backdrop')">⬆ Set Backdrop</button>
         </div>

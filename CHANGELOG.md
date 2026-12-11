@@ -2,6 +2,13 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.5.1] - 2026-12-11
+
+### Added
+- **Web Search Fallback for Unlisted Titles:** When an item is not found in Emby, TMDb, IMDb, TVMaze, or Wikipedia/Wikidata, `autoFindAndUpdate` searches web image results, updates the Emby item's cleaned **Title (`Name`)**, **Year (`ProductionYear`)**, and **Overview** (from the web caption) via `/api/update-item-info` (or direct Emby DTO update in Global Mode), and uploads the poster image.
+- Updated `search_bing_images` in `server.py` to return image result captions (`title`) alongside `url` and `source`, and added `name` update support to `/api/update-item-info`.
+- Added a direct **🌐 Google Images** shortcut link in the **Web Img** modal.
+
 ## [1.5.0] - 2026-12-11
 
 ### Added

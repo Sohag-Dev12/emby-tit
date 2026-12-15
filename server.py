@@ -1,4 +1,5 @@
 import base64
+import datetime
 import html
 import io
 import json
@@ -13,14 +14,49 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
 PORT = 8765
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
-WIKI_UA = "EmbyTitFinder/1.7.0 (https://github.com/Sohag-Dev12/emby-tit)"
+WIKI_UA = "EmbyTitFinder/1.7.1 (https://github.com/Sohag-Dev12/emby-tit)"
 _JSON_CACHE = {}
 _CACHE_LOCK = threading.Lock()
+_HITS_LOCK = threading.Lock()
+_HITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hit_stats.json")
+
+
+def update_local_hit_stats(increment=False):
+    today = datetime.date.today().isoformat()
+    with _HITS_LOCK:
+        data = {"total": 0, "daily": {}}
+        if os.path.exists(_HITS_FILE):
+            try:
+                with open(_HITS_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    data["total"] = int(loaded.get("total") or 0)
+                    if isinstance(loaded.get("daily"), dict):
+                        data["daily"] = {str(k): int(v) for k, v in loaded["daily"].items()}
+            except Exception:
+                pass
+        if increment:
+            data["total"] += 1
+            data["daily"][today] = int(data["daily"].get(today, 0)) + 1
+            # Keep only the most recent 30 days
+            recent_keys = sorted(data["daily"].keys())[-30:]
+            data["daily"] = {k: data["daily"][k] for k in recent_keys}
+            try:
+                with open(_HITS_FILE, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+            except Exception:
+                pass
+        return {
+            "ok": True,
+            "date": today,
+            "daily": int(data["daily"].get(today, 0)),
+            "total": int(data["total"]),
+        }
 
 
 def http_get_bytes(url, headers=None, timeout=12, send_referer=False):
@@ -947,6 +983,10 @@ class AppHandler(SimpleHTTPRequestHandler):
             self.send_json(200, {"ok": True, "service": "emby-helper", "version": APP_VERSION})
             return
 
+        if parsed.path == "/api/hits":
+            self.send_json(200, update_local_hit_stats(increment=False))
+            return
+
         if parsed.path == "/api/search-images":
             qs = urllib.parse.parse_qs(parsed.query)
             q = (qs.get("q") or [""])[0].strip()
@@ -976,6 +1016,10 @@ class AppHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/api/hits":
+            self.send_json(200, update_local_hit_stats(increment=True))
+            return
 
         if parsed.path == "/api/upload-image":
             try:

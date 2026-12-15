@@ -2,6 +2,13 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.7.1] - 2026-12-16
+
+### Added
+- **Hit Counter — Daily & Total (`index.html`, `styles.css`, `script.js`, `server.py`):**
+  - Added live **👁️ Today • Total** visitor hit-counter badge (`#hitCounterBadge`) in the header.
+  - Added `trackHitCounter()` to track Daily (`YYYY-MM-DD`) and All-Time Total hits via `abacus.jasoncameron.dev` with local persistent backend fallback (`GET`/`POST /api/hits` storing 30-day rolling daily stats + total in `hit_stats.json`, gitignored) and browser `localStorage` fallback.
+
 ## [1.7.0] - 2026-12-16
 
 ### Changed (UX & UI Upgrade)

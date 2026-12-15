@@ -1,4 +1,4 @@
-/* Emby Missing TMDb & IMDb Finder - Stylesheet (v1.7.0) */
+/* Emby Missing TMDb & IMDb Finder - Stylesheet (v1.7.1) */
 
 * {
   box-sizing: border-box;
@@ -96,6 +96,12 @@ h1 {
   border-color: #818cf8;
   color: #c7d2fe;
   background: rgba(49, 46, 129, 0.45);
+}
+
+.version-badge.hit-badge {
+  border-color: #f59e0b;
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.42);
 }
 
 .item-index {

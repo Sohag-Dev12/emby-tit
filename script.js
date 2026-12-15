@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.7.0) */
-const APP_VERSION = '1.7.0';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.7.1) */
+const APP_VERSION = '1.7.1';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -191,7 +191,57 @@ window.addEventListener('scroll', () => {
   if (btn) btn.classList.toggle('show', window.scrollY > 360);
 });
 
-checkBackendHealth();
+async function trackHitCounter() {
+  const badge = document.getElementById('hitCounterBadge');
+  if (!badge) return;
+
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  // Update browser localStorage fallback immediately
+  let localStats = { total: 0, date: today, daily: 0 };
+  try {
+    const parsed = JSON.parse(localStorage.getItem('emby_hit_stats') || '{}');
+    if (parsed && typeof parsed === 'object') {
+      localStats.total = Number(parsed.total || 0);
+      localStats.daily = parsed.date === today ? Number(parsed.daily || 0) : 0;
+    }
+  } catch {}
+  localStats.total += 1;
+  localStats.daily += 1;
+  localStats.date = today;
+  try {
+    localStorage.setItem('emby_hit_stats', JSON.stringify(localStats));
+  } catch {}
+
+  const renderBadge = (dailyVal, totalVal, sourceLabel) => {
+    badge.textContent = `👁️ Today: ${Number(dailyVal).toLocaleString()} • Total: ${Number(totalVal).toLocaleString()}`;
+    badge.title = `Hits (${today}) — Today: ${Number(dailyVal).toLocaleString()}, Total: ${Number(totalVal).toLocaleString()} [${sourceLabel}]`;
+  };
+
+  renderBadge(localStats.daily, localStats.total, 'Browser Cache');
+
+  const fetchAbacus = async (keyName) => {
+    const res = await fetch(`https://abacus.jasoncameron.dev/hit/sohag-dev12-emby-tit/${encodeURIComponent(keyName)}`);
+    if (!res.ok) return null;
+    const d = await res.json();
+    return typeof d.value === 'number' ? d.value : null;
+  };
+
+  const [globalTotal, globalDaily, backendHits] = await Promise.all([
+    fetchAbacus('total').catch(() => null),
+    fetchAbacus(`daily-${today}`).catch(() => null),
+    backendAvailable ? localApiJson('/api/hits', { method: 'POST' }).catch(() => null) : Promise.resolve(null)
+  ]);
+
+  if (globalTotal !== null && globalDaily !== null) {
+    renderBadge(globalDaily, globalTotal, backendHits ? 'Global + PC Local' : 'Global Live');
+  } else if (backendHits && typeof backendHits.daily === 'number' && typeof backendHits.total === 'number') {
+    renderBadge(backendHits.daily, backendHits.total, 'PC Local DB');
+  }
+}
+
+checkBackendHealth().then(() => trackHitCounter());
 
 function parseEmbyUrl(raw) {
   const value = (raw || '').trim();

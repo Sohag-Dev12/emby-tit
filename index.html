@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.7.0)</title>
+  <title>emby-tit — Emby Missing TMDb &amp; IMDb Finder &amp; Auto Metadata Updater (v1.7.1)</title>
   <meta name="description" content="Find Emby movies and TV series missing TMDb, IMDb, TheTVDB, or poster metadata. Auto-identify across IMDb, TMDb, TheTVDB, and Google/Web Search fallback, run parallel batch updates, and upload posters directly." />
   <meta name="keywords" content="Emby, emby-tit, Emby metadata fixer, Emby TMDb, Emby IMDb, missing metadata finder, Emby API tool, Emby poster uploader, Emby batch refresh" />
   <meta name="author" content="Sohag-Dev12" />
@@ -29,7 +29,7 @@
     "name": "emby-tit — Emby Missing TMDb & IMDb Finder",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Windows, Linux, macOS, Web",
-    "softwareVersion": "1.7.0",
+    "softwareVersion": "1.7.1",
     "url": "https://sohag-dev12.github.io/emby-tit/",
     "codeRepository": "https://github.com/Sohag-Dev12/emby-tit",
     "author": {
@@ -45,7 +45,7 @@
   }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=1.7.0" />
+  <link rel="stylesheet" href="styles.css?v=1.7.1" />
 </head>
 <body>
   <div class="container">
@@ -55,8 +55,9 @@
         <p class="subtitle">Finds missing Movies &amp; TV Shows across all libraries, auto-updates metadata, and uploads posters from the web</p>
       </div>
       <div class="header-actions">
+        <span class="version-badge hit-badge" id="hitCounterBadge" title="Live Visitor Hit Counter (Today &amp; All-Time Total)">👁️ Today: … • Total: …</span>
         <span class="version-badge" id="modeBadge">Checking Mode...</span>
-        <span class="version-badge" id="appVersionBadge">v1.7.0</span>
+        <span class="version-badge" id="appVersionBadge">v1.7.1</span>
         <a class="btn-sm btn-refresh" href="global/index.html" style="text-decoration:none; color:#fff;">🌐 Global</a>
         <a class="btn-sm btn-refresh" href="old/index.html" style="text-decoration:none; color:#fff;">📁 Old Versions</a>
         <button class="btn-sm btn-identify" onclick="openVersionModal(true)">📜 Changelog &amp; Index</button>
@@ -317,7 +318,7 @@
   <div id="versionModal" class="modal-backdrop" onclick="if (event.target === this) closeVersionModal()">
     <div class="modal">
       <div class="modal-header">
-        <h2>Project Index &amp; Version History (v1.7.0)</h2>
+        <h2>Project Index &amp; Version History (v1.7.1)</h2>
         <button class="btn-sm btn-refresh" onclick="closeVersionModal()">✕ Close</button>
       </div>
       <div class="status" id="versionBackendInfo" style="margin-top:0; margin-bottom:12px;">Checking backend version...</div>
@@ -327,10 +328,10 @@
           <tr><th>File</th><th>Purpose</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>index.html</code></td><td>Main web interface, modals &amp; changelog (v1.7.0)</td></tr>
-          <tr><td><code>styles.css</code></td><td>Responsive dark glass UI, stats pills &amp; card styles (v1.7.0)</td></tr>
-          <tr><td><code>script.js</code></td><td>Emby API, 2-stage hybrid lookup, Refresh Mode &amp; batch engine (v1.7.0)</td></tr>
-          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) with IMDb/TMDb/TheTVDB/Google lookup &amp; proxy refresh/upload (v1.7.0)</td></tr>
+          <tr><td><code>index.html</code></td><td>Main web interface, modals &amp; changelog (v1.7.1)</td></tr>
+          <tr><td><code>styles.css</code></td><td>Responsive dark glass UI, stats pills &amp; card styles (v1.7.1)</td></tr>
+          <tr><td><code>script.js</code></td><td>Emby API, 2-stage hybrid lookup, hit counter &amp; batch engine (v1.7.1)</td></tr>
+          <tr><td><code>server.py</code></td><td>Local Python server (<code>127.0.0.1:8765</code>) with lookup, proxy refresh/upload &amp; <code>/api/hits</code> (v1.7.1)</td></tr>
           <tr><td><a href="pc-local/README.md" style="color:#38bdf8;"><code>pc-local/</code></a></td><td>PC Local launchers (<code>start.bat</code>, <code>helper-only.bat</code>) for Windows</td></tr>
           <tr><td><a href="global/index.html" style="color:#38bdf8;"><code>global/index.html</code></a></td><td>Global Web Edition entry (GitHub Pages pure-browser mode)</td></tr>
           <tr><td><code>start.bat</code></td><td>Windows launcher (clears port 8765, starts <code>server.py</code>, opens browser)</td></tr>
@@ -352,6 +353,7 @@
           <tr><th>Version</th><th>Updates &amp; Fixes</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v1.7.1</strong></td><td>Added live <strong>Hit Counter (Daily &amp; Total)</strong> badge (<code>#hitCounterBadge</code>) in the header: tracks <strong>Today</strong> and <strong>All-Time Total</strong> hits via global counter API (<code>abacus.jasoncameron.dev</code>) with persistent local <code>/api/hits</code> (<code>server.py</code>) and browser <code>localStorage</code> fallback.</td></tr>
           <tr><td><strong>v1.7.0</strong></td><td>UX &amp; UI overhaul: separated 4-column form grid and spacious action bar, live clickable <strong>Stats Pills</strong> (<code>#statsStrip</code>), dark glass card elevation &amp; 2-line path clamp with tooltip, mode status badges (Local vs Global), <code>Esc</code> modal close &amp; <code>Enter</code> search shortcuts, floating <strong>↑ Top</strong> button, and direct <strong>📜 Changelog &amp; Index</strong> viewer.</td></tr>
           <tr><td><strong>v1.6.3</strong></td><td>Fixed <code>Refresh failed: HTTP 400 (Bad Request)</code> on Emby 4.10 when using <strong>Replace Images Only</strong> or <strong>Replace Metadata Only</strong>: replaced unsupported <code>None</code> enum with valid <code>Default</code>, added <code>None</code> sanitization in <code>/api/emby-refresh</code>, and surfaced Emby HTTP error response text in <code>embyPost</code>/<code>embyFetchJson</code>.</td></tr>
           <tr><td><strong>v1.6.2</strong></td><td>Fixed Emby 4.10 uppercase <code>ProviderIds</code> bug (<code>IMDB</code>/<code>TMDB</code>/<code>TVDB</code> now matched case-insensitively across filters, badges &amp; updates), switched API sort to <code>DateCreated,SortName</code> (since Emby 4.10 returns <code>DateLastSaved: null</code>), tightened title-word overlap &amp; TMDb web-bridge year check, and filtered episode/concert headline noise in Stage 2 original title extraction.</td></tr>
@@ -378,6 +380,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=1.7.0"></script>
+  <script src="script.js?v=1.7.1"></script>
 </body>
 </html>

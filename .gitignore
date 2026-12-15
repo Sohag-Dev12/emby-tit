@@ -3,3 +3,4 @@ __pycache__/
 dist/
 _site/
 *.zip
+hit_stats.json

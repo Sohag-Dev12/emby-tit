@@ -1,5 +1,5 @@
-/* Emby Missing TMDb & IMDb Finder - Script (v1.6.3) */
-const APP_VERSION = '1.6.3';
+/* Emby Missing TMDb & IMDb Finder - Script (v1.7.0) */
+const APP_VERSION = '1.7.0';
 const DEFAULT_LOCAL_HELPER = 'http://127.0.0.1:8765';
 
 let loadedItems = [];
@@ -139,6 +139,7 @@ async function checkBackendHealth() {
   }
 
   if (backendAvailable) {
+    modeBadge.className = 'version-badge mode-local';
     modeBadge.textContent = `💻 PC Local${backendVersion ? ` v${backendVersion}` : ''}`;
     if (backendVersion && backendVersion !== APP_VERSION) {
       banner.className = 'mode-info-banner show warn';
@@ -148,6 +149,7 @@ async function checkBackendHealth() {
       banner.innerHTML = '';
     }
   } else {
+    modeBadge.className = 'version-badge mode-global';
     modeBadge.textContent = '🌐 Global Web Mode';
     banner.className = 'mode-info-banner show';
     banner.innerHTML = '🌐 <strong>Global Web Mode Active:</strong> Works directly from GitHub Pages using Emby API + Wikipedia/Wikidata/TVMaze (no Python needed). For Bing Web Image Search &amp; remote URL image proxy, run <code>pc-local/helper-only.bat</code> or <code>start.bat</code> on your PC.';
@@ -155,8 +157,12 @@ async function checkBackendHealth() {
   return backendAvailable;
 }
 
-async function openVersionModal() {
+async function openVersionModal(scrollToChangelog = false) {
   document.getElementById('versionModal').classList.add('open');
+  if (scrollToChangelog) {
+    const chEl = document.getElementById('versionHistoryHeading');
+    if (chEl) chEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   const infoEl = document.getElementById('versionBackendInfo');
   const ok = await checkBackendHealth();
   if (ok) {
@@ -171,6 +177,19 @@ async function openVersionModal() {
 function closeVersionModal() {
   document.getElementById('versionModal').classList.remove('open');
 }
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeIdentifyModal();
+    closeImageModal();
+    closeVersionModal();
+  }
+});
+
+window.addEventListener('scroll', () => {
+  const btn = document.getElementById('scrollTopBtn');
+  if (btn) btn.classList.toggle('show', window.scrollY > 360);
+});
 
 checkBackendHealth();
 
@@ -1110,6 +1129,48 @@ function handlePosterError(imgEl, itemId, seriesId = '') {
   if (ph) ph.style.display = 'block';
 }
 
+function quickSwitchFilter(filterVal) {
+  const filterEl = document.getElementById('providerFilter');
+  if (filterEl && [...filterEl.options].some(o => o.value === filterVal)) {
+    filterEl.value = filterVal;
+    localStorage.setItem('emby_provider_filter', filterVal);
+    loadUpdatedItems();
+  }
+}
+
+function renderStatsStrip(filtered) {
+  const strip = document.getElementById('statsStrip');
+  if (!strip) return;
+  if (!loadedItems.length && !filtered.length) {
+    strip.className = 'stats-strip';
+    strip.innerHTML = '';
+    return;
+  }
+  let missBoth = 0;
+  let missTmdb = 0;
+  let missImdb = 0;
+  let missPoster = 0;
+  let completeCount = 0;
+  for (const it of filtered) {
+    const { tmdb, imdb } = getProviders(it);
+    const hasImg = Boolean(it.ImageTags && it.ImageTags.Primary);
+    if (!tmdb && !imdb) missBoth++;
+    if (!tmdb) missTmdb++;
+    if (!imdb) missImdb++;
+    if (!hasImg) missPoster++;
+    if (tmdb && imdb && hasImg) completeCount++;
+  }
+  strip.className = 'stats-strip show';
+  strip.innerHTML = `
+    <span class="stat-pill" onclick="quickSwitchFilter('all')" title="Click to show all items">📦 Visible: <strong>${filtered.length}</strong></span>
+    <span class="stat-pill warn" onclick="quickSwitchFilter('missing_both')" title="Filter: Missing Both TMDb & IMDb">❌ Missing Both: <strong>${missBoth}</strong></span>
+    <span class="stat-pill amber" onclick="quickSwitchFilter('missing_tmdb')" title="Filter: Missing TMDb Only">🎬 Missing TMDb: <strong>${missTmdb}</strong></span>
+    <span class="stat-pill amber" onclick="quickSwitchFilter('missing_imdb')" title="Filter: Missing IMDb Only">⭐ Missing IMDb: <strong>${missImdb}</strong></span>
+    <span class="stat-pill warn" onclick="quickSwitchFilter('missing_image')" title="Filter: Missing Poster Only">🖼️ Missing Poster: <strong>${missPoster}</strong></span>
+    <span class="stat-pill good" onclick="quickSwitchFilter('has_both')" title="Filter: Has Both TMDb & IMDb">✅ Complete: <strong>${completeCount}</strong></span>
+  `;
+}
+
 function renderFiltered(elapsedSec = '') {
   const statusEl = document.getElementById('status');
   const resultsEl = document.getElementById('results');
@@ -1141,6 +1202,7 @@ function renderFiltered(elapsedSec = '') {
   });
 
   lastFilteredItems = filtered;
+  renderStatsStrip(filtered);
   const hasVisible = filtered.length > 0;
   const filterSelect = document.getElementById('providerFilter');
   const activeFilterVal = filterSelect ? filterSelect.value : '';
@@ -1206,7 +1268,7 @@ function renderFiltered(elapsedSec = '') {
             <a class="badge emby-link" href="${embyItemUrl}" target="_blank" rel="noopener">Open in Emby</a>
           </div>
           <div class="path-row">
-            <div class="path">${escapeHtml(item.Path || '')}</div>
+            <div class="path" title="${escapeHtml(item.Path || '')}">${escapeHtml(item.Path || '')}</div>
             ${item.Path ? `<button class="copy-btn" onclick="copyText('${encodeURIComponent(item.Path)}', this)">Copy</button>` : ''}
           </div>
           <div class="actions">

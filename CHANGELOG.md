@@ -2,6 +2,14 @@
 
 All notable changes to **Emby Missing TMDb & IMDb Finder** are documented in this file.
 
+## [1.7.0] - 2026-12-16
+
+### Changed (UX & UI Upgrade)
+- **Clean Two-Row Scan Panel (`index.html`, `styles.css`):** Separated the 4-column top form grid (`Emby Server URL`, `API Key`, `Media Type`, `Metadata Filter`) from a dedicated `.primary-scan-bar` (`⚡ Quick Scan`, `🔄 Refresh & Scan`, `🎬📺 All TV & Movies`, `🗄️ Scan Emby`) with wider `1340px` layout and custom dark scrollbars.
+- **Interactive Summary Stats Strip (`script.js`, `index.html`, `styles.css`):** Added live clickable stat pills (`📦 Visible`, `❌ Missing Both`, `🎬 Missing TMDb`, `⭐ Missing IMDb`, `🖼️ Missing Poster`, `✅ Complete`) above the card grid (`renderStatsStrip()`, `quickSwitchFilter()`) to inspect counts and switch filters in one click.
+- **Card & Visual Polish (`styles.css`, `script.js`):** Added subtle dark glass backdrop elevation, larger `84x126px` poster thumbnails, smooth card hover transitions, 2-line `.path` clamping with full-path hover tooltip, and color-coded mode badges (`PC Local` emerald vs `Global Web` indigo).
+- **Keyboard Shortcuts & Navigation:** Added `Escape` to close any open modal (`identifyModal`, `imageModal`, `versionModal`), `Enter` to trigger scans/searches inside `parentIdInput` and Identify modal fields, floating **↑ Top** scroll button (`#scrollTopBtn`), and a **📜 Changelog & Index** header button jumping cleanly to the release history.
+
 ## [1.6.3] - 2026-12-11
 
 ### Fixed
